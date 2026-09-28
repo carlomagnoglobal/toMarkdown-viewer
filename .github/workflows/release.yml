@@ -109,8 +109,8 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'toMarkdown Viewer __VERSION__'
           releaseBody: 'See the assets below to download and install.'
-          # Created as a draft so you can check the artifacts before anything is
-          # public. Set to false to publish automatically on tag push.
-          releaseDraft: true
+          # Publish immediately on tag push. Set to true to create drafts for
+          # manual review before making public.
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

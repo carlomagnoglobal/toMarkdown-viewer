@@ -80,6 +80,16 @@ cargo test -p to_markdown_gui
 npm run tauri build --release
 ```
 
+### Bumping the version
+
+To bump the version consistently across all files (Cargo.toml, package.json, tauri.conf.json, README.md, package-lock.json):
+
+```bash
+scripts/bump-version.sh 0.6.5
+```
+
+This updates the version, syncs `package-lock.json`, and prints next steps (review changes, test, and commit). **Note**: you must run `cargo build` once after bumping to refresh `Cargo.lock`.
+
 ## Version Compatibility
 
 | Viewer | toMarkdownMCP |
