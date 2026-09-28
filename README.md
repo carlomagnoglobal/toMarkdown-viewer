@@ -42,6 +42,23 @@ Download from the
 [latest release](https://github.com/carlomagnoglobal/toMarkdown-viewer/releases/latest):
 `.deb`, `.AppImage`, or `.rpm`, matching your distribution.
 
+### Docker
+Run toMarkdown Viewer in Docker with browser-based access (works on any OS):
+```bash
+docker run -d -p 6080:6080 --name tomarkdown-viewer carlomagnoglobal/tomarkdown-viewer
+```
+Then open http://localhost:6080 in your browser. The app runs headless with a virtual X display, accessible via noVNC.
+
+To use a native VNC client instead, connect to `localhost:5900`:
+```bash
+docker run -d -p 5900:5900 carlomagnoglobal/tomarkdown-viewer
+```
+
+Stop the container:
+```bash
+docker stop tomarkdown-viewer
+```
+
 ## Building from Source
 
 ### Requirements

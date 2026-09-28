@@ -1,0 +1,27 @@
+# Build artifacts
+target/
+node_modules/
+
+# Git
+.git
+.gitignore
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# CI/CD
+.github/
+
+# Misc
+docs/
+tests/
+.claude/
+.claureignore

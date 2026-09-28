@@ -1,6 +1,6 @@
 # toMarkdown Viewer (desktop GUI)
 
-Desktop viewer for Markdown, vaults, and every format the converters support (PDF, DOCX, HTML, EPUB, …) — a Tauri app in `gui/`, sharing all conversion/vault logic with the MCP server through the `to_markdown_mcp` library crate.
+Desktop viewer for Markdown, vaults, and every format the converters support (PDF, DOCX, HTML, EPUB, …) — a Tauri app that shares all conversion/vault logic with the MCP server through the `to_markdown_mcp` library crate.
 
 ## Status
 
@@ -46,14 +46,13 @@ See the [User Guide](USER_GUIDE.md) for day-to-day usage and the full shortcut l
 
 ## Build & run
 
-The GUI is excluded from default workspace builds (`cargo build` still builds only the MCP server). Build it explicitly:
-
 ```bash
-cargo build -p to_markdown_gui            # compile
-cargo run -p to_markdown_gui              # launch the viewer
+npm install                                # install Node dependencies (one-time)
+npm run tauri dev                          # launch the app in dev mode
+npm run tauri build                        # package installers for the current OS
 ```
 
-Packaging: `cargo tauri build` from `gui/` produces the `.app`/`.dmg` (tauri-cli required: `cargo install tauri-cli --locked`). CI can build macOS/Linux/Windows bundles via the `GUI build` workflow (`.github/workflows/gui-release.yml`, manual dispatch or `gui-v*` tags). Signing/notarization requires Apple Developer certificates and is not configured — right-click → Open on first launch.
+The app is built via the [Release workflow](../../.github/workflows/release.yml), which is triggered on `gui-v*` tags and builds macOS/Linux/Windows bundles automatically. Signing/notarization requires Apple Developer certificates and is not configured — right-click → Open on first launch.
 
 ## Manual test checklist
 

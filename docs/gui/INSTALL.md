@@ -2,7 +2,7 @@
 
 Two ways to get the app:
 
-1. **Download a prebuilt bundle** from the `GUI build` CI workflow (built for every `gui-v*` release tag)
+1. **Download a prebuilt bundle** from the [GitHub Releases](https://github.com/carlomagnoglobal/toMarkdown-viewer/releases) (built for every `gui-v*` release tag)
 2. **Build from source** with Rust + Tauri
 
 Bundles are unsigned on every platform — each OS shows a one-time warning the first time you open the app; the steps to get past it are below.
@@ -11,17 +11,21 @@ Bundles are unsigned on every platform — each OS shows a one-time warning the 
 
 ## 1. Download a prebuilt bundle
 
-Bundles are produced by the [GUI build workflow](../../.github/workflows/gui-release.yml) and uploaded as workflow artifacts:
+Bundles are produced by the [Release workflow](../../.github/workflows/release.yml) and attached to GitHub Releases:
 
-1. Open the repository's **Actions → GUI build** page and pick the run for the release tag (e.g. `gui-v0.2.0`).
-2. Download the artifact for your OS: `toMarkdown-Viewer-macos`, `toMarkdown-Viewer-linux`, or `toMarkdown-Viewer-windows`.
-3. Unzip it and install per the platform section below.
+1. Go to the [Releases page](https://github.com/carlomagnoglobal/toMarkdown-viewer/releases) and pick the release (e.g. `gui-v0.6.4`).
+2. Download the installer for your OS:
+   - macOS: `.dmg` (Intel or Apple Silicon)
+   - Linux: `.deb`, `.AppImage`, or `.rpm`
+   - Windows: `.msi` or `.exe` setup
+3. Install per the platform section below.
 
 With the GitHub CLI:
 
 ```sh
-gh run list --workflow "GUI build"                 # find the run id for the tag
-gh run download <run-id> -n toMarkdown-Viewer-macos   # or -linux / -windows
+gh release download gui-v0.6.4 -p "*.dmg"         # macOS
+gh release download gui-v0.6.4 -p "*.deb"         # Linux Debian
+gh release download gui-v0.6.4 -p "*-setup.exe"   # Windows
 ```
 
 ### macOS
@@ -77,10 +81,9 @@ Requirements: Windows 10 1803+ with WebView2.
 ### Prerequisites (all platforms)
 
 - **Rust 1.88+** — `curl https://sh.rustup.rs -sSf | sh` (or [rustup.rs](https://rustup.rs) installers on Windows)
-- The repository: `git clone https://github.com/carlomagnoglobal/toMarkdownMCP && cd toMarkdownMCP`
-- For packaging only: **tauri-cli** — `cargo install tauri-cli --locked`
-
-No Node.js/npm is needed — the frontend is static.
+- The repository: `git clone https://github.com/carlomagnoglobal/toMarkdown-viewer && cd toMarkdown-viewer`
+- **Node.js 18+** — Needed to install Tauri CLI and manage npm dependencies
+- **Tauri CLI**: `npm install -g @tauri-apps/cli@next`
 
 ### Platform prerequisites
 
@@ -109,12 +112,14 @@ Arch: `sudo pacman -S webkit2gtk-4.1 gtk3 libappindicator-gtk3 librsvg patchelf 
 ### Run or package
 
 ```sh
-# Run directly (all platforms) — the GUI is excluded from default builds
-cargo run -p to_markdown_gui
+# Install dependencies first
+npm install
+
+# Run the app in dev mode (all platforms)
+npm run tauri dev
 
 # Package installers/bundles for the current OS
-cd gui
-cargo tauri build
+npm run tauri build
 # → target/release/bundle/  (dmg+app on macOS, AppImage+deb on Linux, msi+exe on Windows)
 ```
 
