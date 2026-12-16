@@ -13,7 +13,7 @@ Bundles are unsigned on every platform — each OS shows a one-time warning the 
 
 Bundles are produced by the [Release workflow](../../.github/workflows/release.yml) and attached to GitHub Releases:
 
-1. Go to the [Releases page](https://github.com/carlomagnoglobal/toMarkdown-viewer/releases) and pick the release (e.g. `gui-v0.6.4`).
+1. Go to the [Releases page](https://github.com/carlomagnoglobal/toMarkdown-viewer/releases) and pick the release (e.g. `gui-v0.6.5`).
 2. Download the installer for your OS:
    - macOS: `.dmg` (Intel or Apple Silicon)
    - Linux: `.deb`, `.AppImage`, or `.rpm`
@@ -23,9 +23,9 @@ Bundles are produced by the [Release workflow](../../.github/workflows/release.y
 With the GitHub CLI:
 
 ```sh
-gh release download gui-v0.6.4 -p "*.dmg"         # macOS
-gh release download gui-v0.6.4 -p "*.deb"         # Linux Debian
-gh release download gui-v0.6.4 -p "*-setup.exe"   # Windows
+gh release download gui-v0.6.5 -p "*.dmg"         # macOS
+gh release download gui-v0.6.5 -p "*.deb"         # Linux Debian
+gh release download gui-v0.6.5 -p "*-setup.exe"   # Windows
 ```
 
 ### macOS
