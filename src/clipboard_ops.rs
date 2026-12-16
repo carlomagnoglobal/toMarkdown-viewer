@@ -50,7 +50,7 @@ pub fn copy_sha256(file_path: &Path) -> Result<String, String> {
     hasher.update(&content);
     let result = hasher.finalize();
 
-    Ok(format!("{:x}", result))
+    Ok(result.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 pub fn copy_md5(file_path: &Path) -> Result<String, String> {
@@ -81,7 +81,7 @@ pub fn copy_sha1(file_path: &Path) -> Result<String, String> {
     hasher.update(&content);
     let result = hasher.finalize();
 
-    Ok(format!("{:x}", result))
+    Ok(result.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 pub fn copy_sha512(file_path: &Path) -> Result<String, String> {
@@ -92,7 +92,7 @@ pub fn copy_sha512(file_path: &Path) -> Result<String, String> {
     hasher.update(&content);
     let result = hasher.finalize();
 
-    Ok(format!("{:x}", result))
+    Ok(result.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 pub fn copy_blake3(file_path: &Path) -> Result<String, String> {

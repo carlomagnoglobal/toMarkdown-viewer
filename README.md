@@ -1,7 +1,7 @@
 # toMarkdown-viewer
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Rust](https://img.shields.io/badge/Rust-1.88+-ce422b?logo=rust)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/Rust-1.98+-ce422b?logo=rust)](https://www.rust-lang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-18+-339933?logo=node.js)](https://nodejs.org/)
 
 Desktop Markdown vault viewer for [toMarkdownMCP](https://github.com/carlomagnoglobal/toMarkdownMCP).
@@ -62,7 +62,7 @@ docker stop tomarkdown-viewer
 ## Building from Source
 
 ### Requirements
-- Rust 1.88+ (via [rustup](https://rustup.rs/))
+- Rust 1.98+ (via [rustup](https://rustup.rs/))
 - Node.js 18+
 - Tauri CLI: `npm install -g @tauri-apps/cli@next`
 
