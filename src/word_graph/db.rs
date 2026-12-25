@@ -3,13 +3,16 @@ use rusqlite::Connection;
 use std::path::Path;
 use std::cell::UnsafeCell;
 
+pub const DB_FILE_NAME: &str = ".tomarkdown_word_graph.db";
+const SCHEMA_VERSION: i32 = 2;
+
 pub struct WordGraphDb {
     conn: UnsafeCell<Connection>,
 }
 
 impl WordGraphDb {
     pub fn new(vault_path: &Path) -> Result<Self> {
-        let db_path = vault_path.join(".tomarkdown_word_graph.db");
+        let db_path = vault_path.join(DB_FILE_NAME);
         let conn = Connection::open(&db_path)
             .map_err(|e| anyhow!("Failed to open word graph database: {}", e))?;
 
@@ -23,6 +26,24 @@ impl WordGraphDb {
     }
 
     pub fn initialize_schema(&self) -> Result<()> {
+        // The database is only a cache of the vault: drop indexes written by
+        // older versions so they are rebuilt instead of half-read.
+        let version: i32 = self.conn()
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| anyhow!("Failed to read schema version: {}", e))?;
+        if version < SCHEMA_VERSION {
+            self.conn().execute_batch(&format!(
+                "BEGIN IMMEDIATE;
+                 DROP TABLE IF EXISTS word_notes;
+                 DROP TABLE IF EXISTS notes;
+                 DROP TABLE IF EXISTS co_occurrence;
+                 DROP TABLE IF EXISTS words;
+                 DROP TABLE IF EXISTS index_state;
+                 PRAGMA user_version = {SCHEMA_VERSION};
+                 COMMIT;"
+            )).map_err(|e| anyhow!("Failed to reset outdated index: {}", e))?;
+        }
+
         unsafe {
             (*self.conn.get()).execute_batch(
                 r#"
@@ -37,11 +58,23 @@ impl WordGraphDb {
                 word1_id INTEGER NOT NULL,
                 word2_id INTEGER NOT NULL,
                 count INTEGER NOT NULL,
-                notes_list_json TEXT,
                 UNIQUE(word1_id, word2_id),
                 FOREIGN KEY(word1_id) REFERENCES words(id),
                 FOREIGN KEY(word2_id) REFERENCES words(id)
             );
+
+            CREATE TABLE IF NOT EXISTS notes (
+                id INTEGER PRIMARY KEY,
+                path TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS word_notes (
+                word_id INTEGER NOT NULL,
+                note_id INTEGER NOT NULL,
+                PRIMARY KEY(word_id, note_id),
+                FOREIGN KEY(word_id) REFERENCES words(id),
+                FOREIGN KEY(note_id) REFERENCES notes(id)
+            ) WITHOUT ROWID;
 
             CREATE TABLE IF NOT EXISTS index_state (
                 vault_path TEXT PRIMARY KEY,

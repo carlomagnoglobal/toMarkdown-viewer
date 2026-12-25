@@ -194,3 +194,35 @@ fn test_word_graph_excludes_stopwords() {
     // Cleanup
     fs::remove_dir_all(&temp_dir).ok();
 }
+
+/// Vaults larger than one 50-file batch used to abort mid-index, because
+/// replacing a word row broke the co-occurrence rows referencing it.
+#[test]
+fn test_word_graph_indexes_more_than_one_batch() {
+    use to_markdown_gui::word_graph::{db::WordGraphDb, indexer, queries};
+    let dir = tempfile::tempdir().unwrap();
+    for i in 0..120 {
+        fs::write(dir.path().join(format!("note{i}.md")), "kernel module driver").unwrap();
+    }
+    let db = WordGraphDb::new(dir.path()).unwrap();
+    // Twice: re-indexing must replace counts, not add to them.
+    for _ in 0..2 {
+        indexer::index_vault_full(&db, dir.path()).expect("index should succeed");
+        let words = queries::get_top_words(&db, 10).unwrap();
+        assert_eq!(words.len(), 3);
+        assert!(words.iter().all(|(_, freq)| *freq == 120), "{words:?}");
+    }
+    assert!(queries::get_last_updated_timestamp(&db).unwrap().is_some());
+}
+
+#[test]
+fn test_word_graph_lists_notes_for_word() {
+    use to_markdown_gui::word_graph::{db::WordGraphDb, indexer, queries};
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.md"), "kernel module").unwrap();
+    fs::write(dir.path().join("b, c.md"), "kernel driver").unwrap();
+    let db = WordGraphDb::new(dir.path()).unwrap();
+    indexer::index_vault_full(&db, dir.path()).unwrap();
+    assert_eq!(queries::get_notes_for_word(&db, "kernel").unwrap(), ["a.md", "b, c.md"]);
+    assert_eq!(queries::get_notes_for_word(&db, "module").unwrap(), ["a.md"]);
+}

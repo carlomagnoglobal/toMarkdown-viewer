@@ -434,7 +434,11 @@
     0% { transform: rotate(0deg); }
     100% { transform: rotate(360deg); }
   }
-  #graph-canvas { flex: 1; width: 100%; }
+  #graph-status { flex: 1; min-width: 0; color: var(--muted); font-size: 12px;
+                  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #graph-canvas { flex: 1; width: 100%; min-height: 0; }
+  #graph-tooltip { position: fixed; z-index: 1000; max-width: 240px; padding: 8px; pointer-events: none;
+                   background: var(--bg); border: 1px solid var(--border); border-radius: 4px; font-size: 12px; }
   #editor-wrap { flex: 1; display: none; flex-direction: column; overflow: hidden; }
   #editor-wrap.show { display: flex; }
   #edit-bar {
@@ -1083,18 +1087,18 @@
           <button id="graph-current" class="graph-mode-btn">Current</button>
           <button id="graph-word" class="graph-mode-btn">Word</button>
         </div>
-        <span style="flex:1"></span>
+        <span id="graph-status" role="status"></span>
+        <div id="graph-zoom-controls">
+          <button id="graph-zoom-in" title="Zoom in (+ key)">+</button>
+          <button id="graph-zoom-out" title="Zoom out (- key)">−</button>
+          <button id="graph-zoom-reset" title="Fit to window (0 key)">Reset</button>
+        </div>
         <button id="graph-close">Close</button>
       </div>
       <div id="graph-header" style="display: none;">
         <div id="graph-title">Word Relationships</div>
         <div id="graph-timestamp" style="font-size: 12px; color: var(--muted);">Last updated: Never</div>
         <div id="graph-header-controls">
-          <div id="graph-zoom-controls">
-            <button id="graph-zoom-in" title="Zoom in (+ key)">+</button>
-            <button id="graph-zoom-out" title="Zoom out (- key)">−</button>
-            <button id="graph-zoom-reset" title="Reset zoom (0 key)">Reset</button>
-          </div>
           <button id="graph-refresh" title="Refresh index now">🔄 Refresh</button>
           <div id="graph-refresh-indicator" style="display: none; font-size: 12px; color: var(--muted); margin-left: 8px;">
             <span id="graph-refresh-spinner">⏳</span> Refreshing...
@@ -1461,13 +1465,15 @@ function buildToc(container = contentBox) {
 }
 
 // ---- File tree ----
+// Notes highlighted from the word graph; kept so tree refreshes preserve them.
+let highlightedNotes = new Set();
 function renderTree(nodes, parentEl) {
   const ul = document.createElement('ul');
   ul.className = 'tree' + (parentEl.id === 'tree-box' ? ' root' : '');
   for (const n of nodes) {
     const li = document.createElement('li');
     const div = document.createElement('div');
-    div.className = 'node' + (n.is_dir ? ' dir' : '');
+    div.className = 'node' + (n.is_dir ? ' dir' : '') + (highlightedNotes.has(n.path) ? ' highlighted' : '');
     div.textContent = n.name;
     div.title = n.path;
     if (n.is_dir) {
@@ -2127,551 +2133,450 @@ document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && (e.key === 'o' || e.key === 'p')) { e.preventDefault(); openSwitcher(); }
 });
 
-// ---- Graph view: tiny force simulation on canvas ----
+// ---- Graph view: force simulation on canvas ----
 const graphOverlay = document.getElementById('graph-overlay');
 const graphCanvas = document.getElementById('graph-canvas');
+const graphStatus = document.getElementById('graph-status');
 
-// Per-view zoom state: {scale: number, panX: number, panY: number, centerX: number, centerY: number}
-const graphZoom = {
-  global: { scale: 1, panX: 0, panY: 0, centerX: 0, centerY: 0 },
-  current: { scale: 1, panX: 0, panY: 0, centerX: 0, centerY: 0 },
-  word: { scale: 1, panX: 0, panY: 0, centerX: 0, centerY: 0 },
-};
+let graphMode = 'global'; // 'global' | 'current' | 'word'
+let graphRoot = null; // vault the loaded graph belongs to
+let graphNodes = [], graphLinks = [], graphAnim = null;
+let graphLoad = 0; // bumped on every load, so a slow stale one is discarded
+// Screen position (device pixels) = world position * scale + (x, y).
+// `auto` keeps the graph fitted to the canvas until the user zooms or pans.
+let graphView = { scale: 1, x: 0, y: 0, auto: true };
+let graphDrag = null; // { node | null, x, y, moved }
 
-let currentGraphMode = 'global'; // 'global' | 'current' | 'word'
+const graphIsOpen = () => graphOverlay.classList.contains('show');
 
-let graphNodes = [], graphLinks = [], graphAnim = null, dragNode = null;
-let selectedWordNode = null;
-let graphAnimating = true;
-
-async function showGraph(focus) {
+async function showGraph(mode) {
   if (!currentFolder) { showError('Open a vault folder first.'); return; }
-  try {
-    const data = await invoke('graph_data', { root: currentFolder, focus: focus || null });
-    graphOverlay.classList.add('show');
-    const rect = graphCanvas.getBoundingClientRect();
-    graphCanvas.width = rect.width * devicePixelRatio;
-    graphCanvas.height = rect.height * devicePixelRatio;
-    const W = graphCanvas.width, H = graphCanvas.height;
-    graphNodes = data.nodes.map((n, i) => ({
-      ...n,
-      x: W / 2 + Math.cos(i * 2.4) * W / 4 * Math.random(),
-      y: H / 2 + Math.sin(i * 2.4) * H / 4 * Math.random(),
-      vx: 0, vy: 0,
-    }));
-    const byId = Object.fromEntries(graphNodes.map(n => [n.id, n]));
-    graphLinks = data.links.map(l => ({ a: byId[l.source], b: byId[l.target] })).filter(l => l.a && l.b);
-    cancelAnimationFrame(graphAnim);
-    let ticks = 0;
-    const step = () => {
-      try {
-        // repulsion
-        for (const n of graphNodes) {
-          for (const m of graphNodes) {
-            if (n === m) continue;
-            let dx = n.x - m.x, dy = n.y - m.y;
-            const d2 = Math.max(dx * dx + dy * dy, 100);
-            const f = 60000 / d2;
-            const d = Math.sqrt(d2);
-            n.vx += (dx / d) * f; n.vy += (dy / d) * f;
-          }
-          // gravity to center
-          n.vx += (W / 2 - n.x) * 0.002; n.vy += (H / 2 - n.y) * 0.002;
-        }
-        // spring along links
-        for (const { a, b } of graphLinks) {
-          if (!a || !b) {
-            console.warn('%c[GRAPH] Invalid link:', 'color: red', { a: !!a, b: !!b });
-            continue;
-          }
-          const dx = b.x - a.x, dy = b.y - a.y;
-          const d = Math.max(Math.sqrt(dx * dx + dy * dy), 1);
-          const f = (d - 140) * 0.01;
-          a.vx += (dx / d) * f; a.vy += (dy / d) * f;
-          b.vx -= (dx / d) * f; b.vy -= (dy / d) * f;
-        }
-        for (const n of graphNodes) {
-          if (n === dragNode) continue;
-          n.vx *= 0.85; n.vy *= 0.85;
-          n.x += n.vx; n.y += n.vy;
-        }
-        drawGraph();
-        if (++ticks < 300 && graphAnimating) graphAnim = requestAnimationFrame(step);
-      } catch (err) {
-        console.error('%c[GRAPH] Error in step():', 'color: red', err.message, err.stack);
-      }
-    };
-    step();
-  } catch (e) { showError(String(e)); }
+  graphOverlay.classList.add('show');
+  await loadGraph(mode);
 }
 
-// Zoom event listeners
+function closeGraph() {
+  graphLoad++;
+  cancelAnimationFrame(graphAnim);
+  clearTimeout(graphFullDraw);
+  hideWordTooltip();
+  graphOverlay.classList.remove('show');
+}
+
+async function loadGraph(mode) {
+  const load = ++graphLoad, root = currentFolder;
+  const stale = () => load !== graphLoad;
+  graphMode = mode;
+  document.querySelectorAll('.graph-mode-btn').forEach(btn =>
+    btn.classList.toggle('active', btn.id === 'graph-' + mode));
+  document.getElementById('graph-header').style.display = mode === 'word' ? 'flex' : 'none';
+  hideWordTooltip();
+  setGraph(root, [], []);
+  graphStatus.textContent = 'Loading…';
+  try {
+    if (mode === 'word') {
+      let data = await invoke('word_graph_data', { root });
+      if (stale()) return;
+      if (!data.last_updated) { // never indexed
+        graphStatus.textContent = 'Indexing vault…';
+        await invoke('index_vault_words', { root });
+        if (stale()) return;
+        data = await invoke('word_graph_data', { root });
+        if (stale()) return;
+      }
+      // The timestamp is SQLite's UTC "YYYY-MM-DD HH:MM:SS".
+      const updated = data.last_updated ? new Date(data.last_updated.replace(' ', 'T') + 'Z').toLocaleString() : 'Never';
+      document.getElementById('graph-timestamp').textContent = `Last updated: ${updated}`;
+      setGraph(root, data.nodes, data.links);
+      graphStatus.textContent = data.nodes.length ? `${data.nodes.length} words` : 'No words found in this vault';
+    } else {
+      if (mode === 'current' && !currentFile) {
+        graphStatus.textContent = 'Open a note to see its graph';
+        return;
+      }
+      const data = await invoke('graph_data', { root, focus: mode === 'current' ? currentFile : null });
+      if (stale()) return;
+      setGraph(root, data.nodes, data.links);
+      graphStatus.textContent = `${data.nodes.length} notes · ${data.links.length} links`;
+    }
+  } catch (e) {
+    if (stale()) return;
+    graphStatus.textContent = 'Could not load the graph';
+    toast('Graph: ' + friendlyError(e), 'error', 6000);
+  }
+}
+
+function setGraph(root, nodes, links) {
+  cancelAnimationFrame(graphAnim);
+  graphRoot = root;
+  graphDrag = null;
+  graphView = { scale: 1, x: 0, y: 0, auto: true };
+  const maxFrequency = nodes.reduce((max, n) => Math.max(max, n.frequency || 0), 1);
+  // Sunflower layout: evenly spread, with no overlapping start positions.
+  graphNodes = nodes.map((n, i) => {
+    const d = 12 * Math.sqrt(i + 0.5), angle = i * 2.39996;
+    const heat = (n.frequency || 0) / maxFrequency;
+    return {
+      ...n, x: d * Math.cos(angle), y: d * Math.sin(angle), vx: 0, vy: 0, degree: 0,
+      label: n.word ?? n.title,
+      r: n.word === undefined ? 3 + Math.min(n.links, 16) / 2 : 4 + 8 * heat,
+      color: n.word === undefined ? null : `hsl(${Math.round(220 * (1 - heat))}, 70%, 50%)`,
+    };
+  });
+  const byId = new Map(graphNodes.map(n => [n.id, n]));
+  graphLinks = links.map(l => ({ a: byId.get(l.source), b: byId.get(l.target), weight: l.weight }))
+    .filter(l => l.a && l.b);
+  for (const { a, b } of graphLinks) { a.degree++; b.degree++; }
+  // Most important first: decides which labels win when they would overlap.
+  graphNodes.sort((a, b) => b.r - a.r);
+  resizeGraphCanvas();
+  runGraphSimulation(1);
+}
+
+let graphHeat = 0; // simulation "temperature"; movement stops as it cools
+function runGraphSimulation(heat) {
+  graphHeat = Math.max(graphHeat, heat);
+  cancelAnimationFrame(graphAnim);
+  const step = () => {
+    if (!graphIsOpen()) return;
+    // Slow (large) graphs get several ticks per frame, to settle sooner.
+    const start = performance.now();
+    do {
+      graphHeat *= 0.977;
+      simulateGraph(graphHeat);
+    } while (graphNodes.length > 1000 && graphHeat > 0.01 && performance.now() - start < 30);
+    if (graphView.auto) fitGraph();
+    if (graphHeat > 0.01) graphAnim = requestAnimationFrame(step);
+    else graphHeat = 0;
+    drawGraph(graphHeat > 0);
+  };
+  if (graphNodes.length) graphAnim = requestAnimationFrame(step);
+  else { graphHeat = 0; drawGraph(); }
+}
+
+function simulateGraph(heat) {
+  const spacing = graphMode === 'word' ? 90 : 45;
+  for (const { a, b } of graphLinks) {
+    const dx = b.x + b.vx - a.x - a.vx, dy = b.y + b.vy - a.y - a.vy;
+    const d = Math.sqrt(dx * dx + dy * dy) || 1;
+    // Weaker springs on hubs keep the simulation stable.
+    const f = (d - spacing) / d * heat / Math.min(a.degree, b.degree);
+    const share = a.degree / (a.degree + b.degree);
+    a.vx += dx * f * (1 - share); a.vy += dy * f * (1 - share);
+    b.vx -= dx * f * share; b.vy -= dy * f * share;
+  }
+  repelGraphNodes(heat * spacing * 1.5);
+  for (const n of graphNodes) {
+    if (n === graphDrag?.node) { n.vx = n.vy = 0; continue; }
+    n.vx = (n.vx - n.x * 0.06 * heat) * 0.6;
+    n.vy = (n.vy - n.y * 0.06 * heat) * 0.6;
+    n.x += n.vx; n.y += n.vy;
+  }
+}
+
+// Barnes-Hut repulsion: distant groups of nodes act as one, so a tick costs
+// O(n log n) instead of comparing every pair (vaults can have thousands of notes).
+function repelGraphNodes(strength) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of graphNodes) {
+    minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x);
+    minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y);
+  }
+  const cell = (x, y, size) => ({ x, y, size, mass: 0, cx: 0, cy: 0, node: null, kids: null });
+  const root = cell(minX, minY, Math.max(maxX - minX, maxY - minY, 1));
+  const childFor = (c, n) => {
+    const half = c.size / 2, right = n.x >= c.x + half, low = n.y >= c.y + half;
+    const i = (right ? 1 : 0) + (low ? 2 : 0);
+    return c.kids[i] ??= cell(c.x + (right ? half : 0), c.y + (low ? half : 0), half);
+  };
+  for (const n of graphNodes) {
+    let c = root;
+    for (;;) {
+      c.cx = (c.cx * c.mass + n.x) / (c.mass + 1);
+      c.cy = (c.cy * c.mass + n.y) / (c.mass + 1);
+      c.mass++;
+      if (c.mass === 1) { c.node = n; break; }
+      if (!c.kids) {
+        if (c.size < 0.01) break; // coincident nodes share a cell
+        c.kids = [];
+        const old = c.node, k = childFor(c, old);
+        c.node = null;
+        k.node = old; k.mass = 1; k.cx = old.x; k.cy = old.y;
+      }
+      c = childFor(c, n);
+    }
+  }
+  const stack = [];
+  for (const n of graphNodes) {
+    stack.push(root);
+    while (stack.length) {
+      const c = stack.pop();
+      if (c.node === n) continue;
+      const dx = n.x - c.cx, dy = n.y - c.cy, d2 = dx * dx + dy * dy;
+      if (c.kids && c.size * c.size > d2 * 0.81) {
+        for (const k of c.kids) if (k) stack.push(k);
+      } else {
+        const f = strength * c.mass / Math.max(d2, 25);
+        n.vx += dx * f; n.vy += dy * f;
+      }
+    }
+  }
+}
+
+// Match the backing store to the displayed size, or drawing is blurry/stretched.
+function resizeGraphCanvas() {
+  const rect = graphCanvas.getBoundingClientRect();
+  const w = Math.round(rect.width * devicePixelRatio), h = Math.round(rect.height * devicePixelRatio);
+  if (!w || !h || (graphCanvas.width === w && graphCanvas.height === h)) return;
+  graphCanvas.width = w; graphCanvas.height = h;
+  if (graphView.auto) fitGraph();
+  drawGraph();
+}
+new ResizeObserver(resizeGraphCanvas).observe(graphCanvas);
+
+function fitGraph() {
+  if (!graphNodes.length) return;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of graphNodes) {
+    minX = Math.min(minX, n.x - n.r); maxX = Math.max(maxX, n.x + n.r);
+    minY = Math.min(minY, n.y - n.r); maxY = Math.max(maxY, n.y + n.r);
+  }
+  const W = graphCanvas.width, H = graphCanvas.height, margin = 40 * devicePixelRatio;
+  const scale = Math.min((W - 2 * margin) / (maxX - minX), (H - 2 * margin) / (maxY - minY));
+  graphView.scale = Math.max(0.02, Math.min(2 * devicePixelRatio, scale));
+  graphView.x = W / 2 - (minX + maxX) / 2 * graphView.scale;
+  graphView.y = H / 2 - (minY + maxY) / 2 * graphView.scale;
+}
+
+// Zoom around a canvas point (default: the center).
+function zoomGraph(factor, px = graphCanvas.width / 2, py = graphCanvas.height / 2) {
+  const scale = Math.max(0.02, Math.min(10 * devicePixelRatio, graphView.scale * factor));
+  const k = scale / graphView.scale;
+  graphView = { scale, x: px - (px - graphView.x) * k, y: py - (py - graphView.y) * k, auto: false };
+  drawGraph(true);
+}
+
+function resetGraphZoom() {
+  graphView.auto = true;
+  fitGraph();
+  drawGraph();
+}
+
+// Drawn radius in device pixels; nodes stay visible when zoomed far out.
+const graphRadius = (n) => Math.max(n.r * graphView.scale, 1.5 * devicePixelRatio);
+
+// Drawing thousands of links takes longer than a frame. While things move,
+// large graphs are drawn without links, which return once it is still.
+let graphFullDraw = null;
+function drawGraph(moving = false) {
+  clearTimeout(graphFullDraw);
+  const skipLinks = moving && graphLinks.length > 3000;
+  if (skipLinks) graphFullDraw = setTimeout(drawGraph, 200);
+  const ctx = graphCanvas.getContext('2d');
+  const css = getComputedStyle(document.documentElement);
+  const W = graphCanvas.width, H = graphCanvas.height, dpr = devicePixelRatio;
+  const { scale, x: ox, y: oy } = graphView;
+  ctx.clearRect(0, 0, W, H);
+  const match = (n) => !graphFilter || n.label.toLowerCase().includes(graphFilter);
+
+  ctx.strokeStyle = css.getPropertyValue('--border');
+  ctx.lineWidth = dpr;
+  ctx.beginPath();
+  for (const { a, b } of skipLinks ? [] : graphLinks) {
+    if (!match(a) || !match(b)) continue;
+    ctx.moveTo(a.x * scale + ox, a.y * scale + oy);
+    ctx.lineTo(b.x * scale + ox, b.y * scale + oy);
+  }
+  ctx.stroke();
+
+  const accent = css.getPropertyValue('--accent');
+  const visible = [];
+  for (const n of graphNodes) {
+    const x = n.x * scale + ox, y = n.y * scale + oy, r = graphRadius(n);
+    if (x < -r || y < -r || x > W + r || y > H + r || !match(n)) continue;
+    visible.push(n);
+    ctx.fillStyle = n.color || accent;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Labels: skip any that would overlap one already drawn.
+  ctx.fillStyle = css.getPropertyValue('--fg');
+  ctx.font = `${11 * dpr}px system-ui, sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const cellW = 20 * dpr, cellH = 14 * dpr, taken = new Set();
+  let labels = 0;
+  for (const n of visible) {
+    if (labels >= 200) break;
+    const x = n.x * scale + ox + graphRadius(n) + 3 * dpr, y = n.y * scale + oy;
+    const text = n.label.length > 40 ? n.label.slice(0, 39) + '…' : n.label;
+    const cells = [];
+    const lastCol = Math.floor((x + text.length * 6 * dpr) / cellW);
+    for (const row of [Math.floor((y - cellH / 2) / cellH), Math.floor((y + cellH / 2) / cellH)]) {
+      for (let col = Math.floor(x / cellW); col <= lastCol; col++) cells.push(col + ':' + row);
+    }
+    if (cells.some(c => taken.has(c))) continue;
+    cells.forEach(c => taken.add(c));
+    ctx.fillText(text, x, y);
+    labels++;
+  }
+}
+
+function graphPoint(e) {
+  const rect = graphCanvas.getBoundingClientRect();
+  return { x: (e.clientX - rect.left) * devicePixelRatio, y: (e.clientY - rect.top) * devicePixelRatio };
+}
+
+function graphNodeAt(e) {
+  const p = graphPoint(e);
+  let best = null, bestDist = Infinity;
+  for (const n of graphNodes) {
+    if (graphFilter && !n.label.toLowerCase().includes(graphFilter)) continue;
+    const d = Math.hypot(n.x * graphView.scale + graphView.x - p.x, n.y * graphView.scale + graphView.y - p.y);
+    if (d < graphRadius(n) + 4 * devicePixelRatio && d < bestDist) { best = n; bestDist = d; }
+  }
+  return best;
+}
+
 graphCanvas.addEventListener('wheel', (e) => {
   e.preventDefault();
-  const zoom = graphZoom[currentGraphMode];
-  const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
-  const newScale = Math.max(0.2, Math.min(5, zoom.scale * zoomFactor));
-  zoom.scale = newScale;
-  drawGraph();
-});
+  const p = graphPoint(e);
+  zoomGraph(e.deltaY > 0 ? 0.9 : 1.1, p.x, p.y);
+}, { passive: false });
 
 // Touch pinch (two-finger)
 let lastTouchDistance = 0;
+const touchDistance = (e) =>
+  Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
 graphCanvas.addEventListener('touchstart', (e) => {
-  if (e.touches.length === 2) {
-    const dx = e.touches[0].clientX - e.touches[1].clientX;
-    const dy = e.touches[0].clientY - e.touches[1].clientY;
-    lastTouchDistance = Math.sqrt(dx * dx + dy * dy);
-  }
-});
-
+  if (e.touches.length === 2) lastTouchDistance = touchDistance(e);
+}, { passive: true });
 graphCanvas.addEventListener('touchmove', (e) => {
-  if (e.touches.length === 2) {
-    e.preventDefault();
-    const dx = e.touches[0].clientX - e.touches[1].clientX;
-    const dy = e.touches[0].clientY - e.touches[1].clientY;
-    const distance = Math.sqrt(dx * dx + dy * dy);
-    const zoom = graphZoom[currentGraphMode];
+  if (e.touches.length !== 2) return;
+  e.preventDefault();
+  const distance = touchDistance(e);
+  if (lastTouchDistance > 0) zoomGraph(distance / lastTouchDistance);
+  lastTouchDistance = distance;
+}, { passive: false });
 
-    if (lastTouchDistance > 0) {
-      const ratio = distance / lastTouchDistance;
-      zoom.scale = Math.max(0.2, Math.min(5, zoom.scale * ratio));
-      drawGraph();
-    }
-    lastTouchDistance = distance;
-  }
-});
-
-// Keyboard zoom
 document.addEventListener('keydown', (e) => {
-  const zoom = graphZoom[currentGraphMode];
-  if (e.key === '+' || e.key === '=') {
-    zoom.scale = Math.max(0.2, Math.min(5, zoom.scale * 1.2));
-    drawGraph();
-  } else if (e.key === '-' || e.key === '_') {
-    zoom.scale = Math.max(0.2, Math.min(5, zoom.scale / 1.2));
-    drawGraph();
-  } else if (e.key === '0') {
-    zoom.scale = 1;
-    zoom.panX = 0;
-    zoom.panY = 0;
-    drawGraph();
-  }
+  if (!graphIsOpen()) return;
+  if (e.key === 'Escape') { closeGraph(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea')) return;
+  if (e.key === '+' || e.key === '=') zoomGraph(1.2);
+  else if (e.key === '-' || e.key === '_') zoomGraph(1 / 1.2);
+  else if (e.key === '0') resetGraphZoom();
 });
 
-function drawGraph() {
-  const ctx = graphCanvas.getContext('2d');
-  const css = getComputedStyle(document.documentElement);
-  ctx.clearRect(0, 0, graphCanvas.width, graphCanvas.height);
-
-  const zoom = graphZoom[currentGraphMode];
-  ctx.save();
-  ctx.scale(zoom.scale, zoom.scale);
-  ctx.translate(-zoom.panX, -zoom.panY);
-
-  if (currentGraphMode === 'word') {
-    // Word mode: size by frequency and color by heat-map
-    ctx.lineWidth = devicePixelRatio;
-
-    // Find max frequency for heat-map scaling
-    const maxFrequency = Math.max(...graphNodes.map(n => n.frequency || 1), 1);
-
-    // Draw links
-    ctx.strokeStyle = css.getPropertyValue('--border');
-    for (const link of graphLinks) {
-      if (link.a && link.b) {
-        ctx.beginPath();
-        ctx.moveTo(link.a.x, link.a.y);
-        ctx.lineTo(link.b.x, link.b.y);
-        ctx.stroke();
-      }
-    }
-
-    // Draw nodes
-    ctx.font = `${12 * devicePixelRatio}px monospace`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    for (const node of graphNodes) {
-      // Size nodes by log(frequency)
-      const size = 5 + Math.log(Math.max(1, node.frequency)) * 3;
-
-      // Heat-map coloring: blue (0) to red (120 hue)
-      const hue = (node.frequency / maxFrequency) * 120;
-      const color = `hsl(${hue}, 70%, 50%)`;
-
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(node.x, node.y, size, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Draw label for large nodes
-      if (size > 10) {
-        ctx.fillStyle = 'white';
-        ctx.fillText(node.word.substring(0, 10), node.x, node.y);
-      }
-    }
-  } else {
-    // Global/Current mode
-    ctx.strokeStyle = css.getPropertyValue('--border');
-    ctx.lineWidth = devicePixelRatio;
-    const match = (n) => !graphFilter || n.title.toLowerCase().includes(graphFilter);
-    for (const { a, b } of graphLinks) {
-      if (!match(a) || !match(b)) continue;
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    }
-    ctx.fillStyle = css.getPropertyValue('--accent');
-    ctx.font = `${11 * devicePixelRatio}px -apple-system, sans-serif`;
-    for (const n of graphNodes.filter(match)) {
-      const r = (4 + Math.min(n.links, 8)) * devicePixelRatio;
-      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fill();
-      ctx.fillText(n.title, n.x + r + 3, n.y + 3);
-      ctx.fillStyle = css.getPropertyValue('--accent');
-    }
-  }
-
-  ctx.restore();
-}
-function graphNodeAt(e) {
-  const rect = graphCanvas.getBoundingClientRect();
-  const x = (e.clientX - rect.left) * devicePixelRatio;
-  const y = (e.clientY - rect.top) * devicePixelRatio;
-  return graphNodes.find(n => (n.x - x) ** 2 + (n.y - y) ** 2 < (14 * devicePixelRatio) ** 2);
-}
-
-function wordGraphNodeAt(e) {
-  // Transform event coordinates to graph space with zoom and pan
-  const rect = graphCanvas.getBoundingClientRect();
-  const zoom = graphZoom[currentGraphMode];
-  const x = ((e.clientX - rect.left) / zoom.scale) + zoom.panX;
-  const y = ((e.clientY - rect.top) / zoom.scale) + zoom.panY;
-
-  // Check if click hits a word node (node radius ~20px)
-  const hitNode = graphNodes.find(node => {
-    const dx = node.x - x;
-    const dy = node.y - y;
-    return Math.sqrt(dx*dx + dy*dy) < 20;
-  });
-
-  return hitNode;
-}
-graphCanvas.addEventListener('mousedown', (e) => { dragNode = graphNodeAt(e); });
+// Drag a node to move it, or the background to pan; a click opens the node.
+graphCanvas.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  const p = graphPoint(e);
+  graphDrag = { node: graphNodeAt(e), x: p.x, y: p.y, moved: false };
+});
 graphCanvas.addEventListener('mousemove', (e) => {
-  if (dragNode) {
-    const rect = graphCanvas.getBoundingClientRect();
-    dragNode.x = (e.clientX - rect.left) * devicePixelRatio;
-    dragNode.y = (e.clientY - rect.top) * devicePixelRatio;
-    drawGraph();
-  } else if (currentGraphMode === 'word') {
-    // Word mode hover tooltip (only when not dragging)
-    const n = wordGraphNodeAt(e);
-    if (n) {
-      showWordTooltip(n, e.clientX, e.clientY - 10);
-    } else {
-      hideWordTooltip();
-    }
+  if (!graphDrag) {
+    const n = graphNodeAt(e);
+    graphCanvas.style.cursor = n ? 'pointer' : '';
+    if (n && graphMode === 'word') showWordTooltip(n, e.clientX, e.clientY);
+    else hideWordTooltip();
+    return;
+  }
+  const p = graphPoint(e), dx = p.x - graphDrag.x, dy = p.y - graphDrag.y;
+  if (!graphDrag.moved && Math.hypot(dx, dy) < 4 * devicePixelRatio) return;
+  graphDrag.moved = true;
+  graphDrag.x = p.x; graphDrag.y = p.y;
+  hideWordTooltip();
+  graphView.auto = false;
+  if (graphDrag.node) {
+    graphDrag.node.x = (p.x - graphView.x) / graphView.scale;
+    graphDrag.node.y = (p.y - graphView.y) / graphView.scale;
+    runGraphSimulation(0.2);
+  } else {
+    graphView.x += dx; graphView.y += dy;
+    drawGraph(true);
   }
 }, { passive: true });
-
-graphCanvas.addEventListener('mouseup', (e) => {
-  if (currentGraphMode === 'word') {
-    const n = wordGraphNodeAt(e);
-    if (n && dragNode === n) {
-      onWordNodeClick(n);
-    }
-  } else {
-    const n = graphNodeAt(e);
-    if (n && dragNode === n) {
-      graphOverlay.classList.remove('show');
-      openFile(currentFolder + '/' + n.id);
-    }
+document.addEventListener('mouseup', () => {
+  const drag = graphDrag;
+  graphDrag = null;
+  if (!drag?.node || drag.moved) return;
+  if (graphMode === 'word') onWordNodeClick(drag.node);
+  else {
+    const path = graphRoot + '/' + drag.node.id;
+    closeGraph();
+    openFile(path);
   }
-  dragNode = null;
 });
-
 graphCanvas.addEventListener('mouseleave', hideWordTooltip);
 
-document.getElementById('show-graph').onclick = (e) => withBusy(e.target, () => showGraph(null));
-
-// Graph mode toggle
-document.getElementById('graph-global').addEventListener('click', () => switchGraphMode('global'));
-document.getElementById('graph-current').addEventListener('click', () => switchGraphMode('current'));
-document.getElementById('graph-word').addEventListener('click', () => switchGraphMode('word'));
-
-async function switchGraphMode(mode) {
-  console.log('%c[WORD_GRAPH] Switching to mode:', 'color: blue; font-weight: bold', mode);
-  currentGraphMode = mode;
-
-  // Update button states
-  document.querySelectorAll('.graph-mode-btn').forEach(btn => btn.classList.remove('active'));
-  document.getElementById('graph-' + mode).classList.add('active');
-
-  // Show/hide Word header
-  const wordHeader = document.getElementById('graph-header');
-  if (mode === 'word') {
-    wordHeader.style.display = 'block';
-    console.log('%c[WORD_GRAPH] Loading data for Word mode', 'color: cyan');
-    await loadWordGraphData();
-    console.log('%c[WORD_GRAPH] Data loaded, nodes:', 'color: green', graphNodes.length, 'links:', graphLinks.length);
-  } else {
-    wordHeader.style.display = 'none';
-  }
-
-  console.log('%c[WORD_GRAPH] Redrawing graph', 'color: orange');
-  redrawGraph();
+document.getElementById('show-graph').onclick = (e) => withBusy(e.target, () => showGraph('global'));
+for (const mode of ['global', 'current', 'word']) {
+  document.getElementById('graph-' + mode).addEventListener('click', () => loadGraph(mode));
 }
-
-// Zoom button handlers
-document.getElementById('graph-zoom-in').addEventListener('click', () => {
-  const zoom = graphZoom[currentGraphMode];
-  zoom.scale = Math.min(5, zoom.scale * 1.2);
-  redrawGraph();
-});
-
-document.getElementById('graph-zoom-out').addEventListener('click', () => {
-  const zoom = graphZoom[currentGraphMode];
-  zoom.scale = Math.max(0.2, zoom.scale / 1.2);
-  redrawGraph();
-});
-
-document.getElementById('graph-zoom-reset').addEventListener('click', () => {
-  const zoom = graphZoom[currentGraphMode];
-  zoom.scale = 1;
-  zoom.panX = 0;
-  zoom.panY = 0;
-  redrawGraph();
-});
+document.getElementById('graph-zoom-in').addEventListener('click', () => zoomGraph(1.2));
+document.getElementById('graph-zoom-out').addEventListener('click', () => zoomGraph(1 / 1.2));
+document.getElementById('graph-zoom-reset').addEventListener('click', resetGraphZoom);
 
 document.getElementById('graph-refresh').addEventListener('click', async () => {
   const button = document.getElementById('graph-refresh');
   const indicator = document.getElementById('graph-refresh-indicator');
-
+  const load = graphLoad;
   button.disabled = true;
   button.style.display = 'none';
   indicator.style.display = 'flex';
-
-  // Log start of refresh
-  console.log('[WORD_GRAPH] Refresh started at', new Date().toISOString());
-
   try {
-    // Trigger full indexing in background
-    console.log('[WORD_GRAPH] Invoking index_vault_words for:', currentFolder);
-    await invoke('index_vault_words', { root: currentFolder });
-    console.log('[WORD_GRAPH] Index command sent, waiting for completion...');
-
-    // Wait for indexing to complete (check if we can query non-zero data)
-    let attempts = 0;
-    const maxAttempts = 30; // ~30 seconds max wait
-
-    while (attempts < maxAttempts) {
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      attempts++;
-
-      try {
-        const response = await invoke('word_graph_data', { root: currentFolder });
-        if (response.nodes && response.nodes.length > 0) {
-          console.log('[WORD_GRAPH] Index complete, found', response.nodes.length, 'words');
-          break;
-        }
-      } catch (err) {
-        // Still indexing, continue waiting
-        if (attempts % 5 === 0) {
-          console.log('[WORD_GRAPH] Waiting for index... (attempt', attempts, ')');
-        }
-      }
-    }
-
-    // Reload graph data
-    console.log('[WORD_GRAPH] Loading refreshed graph data...');
-    await loadWordGraphData();
-    console.log('[WORD_GRAPH] Refresh completed successfully at', new Date().toISOString());
-
+    await invoke('index_vault_words', { root: graphRoot });
+    // Unless the user closed the graph or switched mode meanwhile.
+    if (load === graphLoad) await loadGraph('word');
   } catch (err) {
-    console.error('[WORD_GRAPH] Refresh failed:', err);
-    toast('Refresh failed: ' + err);
+    toast('Refresh failed: ' + friendlyError(err), 'error', 6000);
   } finally {
-    button.style.display = 'inline-block';
+    button.style.display = '';
     indicator.style.display = 'none';
     button.disabled = false;
-    console.log('[WORD_GRAPH] Refresh operation finished');
   }
 });
 
-function setIndexingStatus(isIndexing) {
-  const timestamp = document.getElementById('graph-timestamp');
-  if (isIndexing) {
-    timestamp.textContent = 'Indexing...';
-  } else {
-    timestamp.textContent = 'Last updated: Now';
-  }
-}
-
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    graphAnimating = false;
-  } else {
-    graphAnimating = true;
-  }
-});
-
-async function loadWordGraphData() {
+// Highlight the notes containing the word in the file tree.
+async function onWordNodeClick(wordNode) {
   try {
-    console.log('%c[WORD_GRAPH] loadWordGraphData() starting', 'color: cyan');
-
-    // Check if we have changed files from file watcher
-    // For now, pass empty array (file watcher integration in future phase)
-    const changedFiles = []; // TODO: integrate with vault file watcher
-
-    if (changedFiles.length > 0) {
-      // Trigger delta indexing in background
-      invoke('delta_index_vault_words', { root: currentFolder, changed_files: changedFiles }).catch(err => {
-        console.warn('Delta indexing failed, will use cached data:', err);
-      });
-    }
-
-    console.log('%c[WORD_GRAPH] Fetching graph data for:', 'color: cyan', currentFolder);
-    const response = await invoke('word_graph_data', { root: currentFolder });
-    console.log('%c[WORD_GRAPH] Response received:', 'color: green', { nodeCount: response.nodes.length, linkCount: response.links.length });
-
-    const rect = graphCanvas.getBoundingClientRect();
-    let W = rect.width * devicePixelRatio;
-    let H = rect.height * devicePixelRatio;
-    console.log('%c[WORD_GRAPH] Canvas dimensions:', 'color: cyan', { W: W.toFixed(0), H: H.toFixed(0), rectWidth: rect.width, rectHeight: rect.height });
-
-    if (W <= 0 || H <= 0) {
-      W = graphCanvas.parentElement?.offsetWidth || 800;
-      H = graphCanvas.parentElement?.offsetHeight || 600;
-      console.log('%c[WORD_GRAPH] Using fallback dimensions:', 'color: orange', { W, H });
-    }
-
-    graphNodes = response.nodes.map(node => ({
-      ...node,
-      x: Math.random() * W,
-      y: Math.random() * H,
-      vx: 0,
-      vy: 0,
-    }));
-    console.log('%c[WORD_GRAPH] Nodes initialized:', 'color: green', graphNodes.length, 'sample:', graphNodes[0]);
-
-    const nodeMap = new Map(graphNodes.map((n, i) => [i, n]));
-    graphLinks = response.links.map(link => {
-      const a = nodeMap.get(link.source);
-      const b = nodeMap.get(link.target);
-      if (!a || !b) {
-        console.warn('%c[WORD_GRAPH] Invalid link:', 'color: red', { source: link.source, target: link.target, a: !!a, b: !!b });
-      }
-      return { a, b, weight: link.weight };
-    });
-    console.log('%c[WORD_GRAPH] Links initialized:', 'color: green', graphLinks.length, 'valid links:', graphLinks.filter(l => l.a && l.b).length);
-
-    // Update timestamp
-    if (response.last_updated) {
-      document.getElementById('graph-timestamp').textContent = `Last updated: ${response.last_updated}`;
-    }
-
-    redrawGraph();
+    const root = graphRoot;
+    const notes = new Set((await invoke('word_graph_notes', { root, word: wordNode.word })).map(n => root + '/' + n));
+    highlightedNotes = notes;
+    document.querySelectorAll('#tree-box .node').forEach(el =>
+      el.classList.toggle('highlighted', notes.has(el.title)));
+    graphStatus.textContent = `“${wordNode.word}”: ${notes.size} note${notes.size === 1 ? '' : 's'} highlighted in the file tree`;
   } catch (err) {
-    console.error('Failed to load word graph:', err);
-    toast('Failed to load word graph');
+    toast('Graph: ' + friendlyError(err), 'error');
   }
-}
-
-function onWordNodeClick(wordNode) {
-  selectedWordNode = wordNode;
-
-  // Query for notes containing this word
-  invoke('word_graph_notes', { root: currentFolder, word: wordNode.word })
-    .then(notes => {
-      console.log('%c[WORD_GRAPH] Clicked:', 'color: blue; font-weight: bold', wordNode.word);
-      console.log('%c[WORD_GRAPH] API returned notes:', 'color: green', notes);
-
-      // Try multiple selectors to find sidebar note elements
-      let noteElements = document.querySelectorAll('[data-file]');
-      if (noteElements.length === 0) {
-        noteElements = document.querySelectorAll('[data-path]');
-      }
-      if (noteElements.length === 0) {
-        noteElements = document.querySelectorAll('.file-item, .note-item');
-      }
-
-      console.log('%c[WORD_GRAPH] Found sidebar elements:', 'color: orange', noteElements.length);
-
-      // Show all sidebar paths for debugging
-      const sidebarPaths = Array.from(noteElements).map(el => ({
-        'data-file': el.getAttribute('data-file'),
-        'data-path': el.getAttribute('data-path'),
-        'title': el.getAttribute('title'),
-        'text': el.textContent?.trim().substring(0, 50)
-      }));
-      console.log('%c[WORD_GRAPH] Sidebar paths:', 'color: purple', sidebarPaths);
-
-      // Highlight these notes in sidebar
-      let matchCount = 0;
-      noteElements.forEach(noteEl => {
-        const fileName = noteEl.getAttribute('data-file') ||
-                        noteEl.getAttribute('data-path') ||
-                        noteEl.getAttribute('title') ||
-                        noteEl.textContent?.trim();
-
-        if (!fileName) return;
-
-        // Check if this note is in the list (handle path format differences)
-        const isMatch = notes.some(note =>
-          note.includes(fileName) || fileName.includes(note) || note === fileName
-        );
-
-        if (isMatch) {
-          noteEl.classList.add('highlighted');
-          matchCount++;
-          console.log('%c[WORD_GRAPH] ✓ Matched:', 'color: green', fileName);
-        } else {
-          noteEl.classList.remove('highlighted');
-        }
-      });
-
-      console.log('%c[WORD_GRAPH] Result: ' + matchCount + ' notes highlighted', 'color: ' + (matchCount > 0 ? 'green' : 'red') + '; font-weight: bold');
-    })
-    .catch(err => console.error('[WORD_GRAPH] Error:', err));
-
-  redrawGraph();
 }
 
 function showWordTooltip(wordNode, x, y) {
-  const tooltip = document.getElementById('graph-tooltip') || document.createElement('div');
-  tooltip.id = 'graph-tooltip';
-  tooltip.style.cssText = `
-    position: absolute;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    padding: 8px;
-    border-radius: 4px;
-    font-size: 12px;
-    z-index: 1000;
-    left: ${x}px;
-    top: ${y}px;
-    max-width: 200px;
-  `;
-  tooltip.innerHTML = `
-    <strong>${wordNode.word}</strong><br>
-    Frequency: ${wordNode.frequency}<br>
-    Partners: loading...
-  `;
-
-  document.body.appendChild(tooltip);
+  let tooltip = document.getElementById('graph-tooltip');
+  if (!tooltip) {
+    tooltip = document.createElement('div');
+    tooltip.id = 'graph-tooltip';
+    document.body.appendChild(tooltip);
+  }
+  tooltip.style.left = (x + 12) + 'px';
+  tooltip.style.top = (y + 12) + 'px';
+  const partners = graphLinks
+    .filter(l => l.a === wordNode || l.b === wordNode)
+    .sort((l, m) => m.weight - l.weight)
+    .slice(0, 5)
+    .map(l => (l.a === wordNode ? l.b : l.a).word);
+  tooltip.innerHTML = `<strong>${escapeHtml(wordNode.word)}</strong><br>In ${wordNode.frequency} notes` +
+    (partners.length ? `<br>Often with: ${escapeHtml(partners.join(', '))}` : '');
 }
 
 function hideWordTooltip() {
-  const tooltip = document.getElementById('graph-tooltip');
-  if (tooltip) tooltip.remove();
+  document.getElementById('graph-tooltip')?.remove();
 }
 
-function redrawGraph() {
-  drawGraph();
-}
-
-document.getElementById('graph-close').onclick = () => graphOverlay.classList.remove('show');
-graphOverlay.addEventListener('click', (e) => { if (e.target === graphOverlay) graphOverlay.classList.remove('show'); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') graphOverlay.classList.remove('show'); });
+document.getElementById('graph-close').onclick = closeGraph;
+// mousedown, not click: releasing a pan outside the box must not close it.
+graphOverlay.addEventListener('mousedown', (e) => { if (e.target === graphOverlay) closeGraph(); });
 
 // ==== Editing (Phase 8) ====
 const editorWrap = document.getElementById('editor-wrap');
@@ -3273,8 +3178,8 @@ const COMMANDS = [
   { label: 'Text: Larger (Cmd+=)', run: () => setFontSize((parseInt(localStorage.getItem('fontSize'), 10) || 16) + 1) },
   { label: 'Text: Smaller (Cmd+-)', run: () => setFontSize((parseInt(localStorage.getItem('fontSize'), 10) || 16) - 1) },
   { label: 'Quick Switcher', run: openSwitcher },
-  { label: 'Graph: Global', run: () => showGraph(null) },
-  { label: 'Graph: Current Note', run: () => showGraph(currentFile) },
+  { label: 'Graph: Global', run: () => showGraph('global') },
+  { label: 'Graph: Current Note', run: () => showGraph('current') },
   { label: 'Search Vault', run: () => { switchTab('search-pane'); document.getElementById('search-input').focus(); } },
   { label: 'Semantic Search', run: () => { switchTab('search-pane'); document.getElementById('search-mode').value = 'semantic'; document.getElementById('search-input').focus(); } },
   { label: 'Rename Note (rewrites links)', run: () => document.getElementById('rename-btn').click() },

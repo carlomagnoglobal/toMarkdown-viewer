@@ -4,7 +4,7 @@ use rusqlite::params;
 
 pub fn get_top_words(db: &WordGraphDb, limit: usize) -> Result<Vec<(String, i32)>> {
     let mut stmt = db.conn().prepare(
-        "SELECT word, frequency FROM words ORDER BY frequency DESC LIMIT ?"
+        "SELECT word, frequency FROM words ORDER BY frequency DESC, word LIMIT ?"
     )?;
 
     let words = stmt.query_map(params![limit as i32], |row| {
@@ -22,7 +22,7 @@ pub fn get_word_pairs_for_graph(db: &WordGraphDb, word_ids: &[i32], threshold: i
 
     let placeholders = word_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
     let query = format!(
-        "SELECT word1_id, word2_id, count FROM co_occurrence WHERE count >= ? AND (word1_id IN ({}) OR word2_id IN ({}))",
+        "SELECT word1_id, word2_id, count FROM co_occurrence WHERE count >= ? AND word1_id IN ({}) AND word2_id IN ({}) ORDER BY count DESC, word1_id, word2_id",
         placeholders, placeholders
     );
 
@@ -43,13 +43,14 @@ pub fn get_word_pairs_for_graph(db: &WordGraphDb, word_ids: &[i32], threshold: i
 }
 
 pub fn get_notes_for_word(db: &WordGraphDb, word: &str) -> Result<Vec<String>> {
-    let notes_json: String = db.conn().query_row(
-        "SELECT COALESCE(GROUP_CONCAT(DISTINCT json_each.value), '[]') FROM co_occurrence, json_each(co_occurrence.notes_list_json) WHERE word1_id IN (SELECT id FROM words WHERE word = ?) OR word2_id IN (SELECT id FROM words WHERE word = ?)",
-        params![word, word],
-        |row| row.get(0)
-    ).unwrap_or_else(|_| "[]".to_string());
-
-    let notes: Vec<String> = serde_json::from_str(&notes_json).unwrap_or_default();
+    let mut stmt = db.conn().prepare(
+        "SELECT path FROM word_notes
+         JOIN words ON words.id = word_id
+         JOIN notes ON notes.id = note_id
+         WHERE word = ? ORDER BY path"
+    )?;
+    let notes = stmt.query_map(params![word], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
     Ok(notes)
 }
 

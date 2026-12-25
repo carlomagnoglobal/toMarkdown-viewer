@@ -272,8 +272,17 @@ fn make_watcher(
                 event.kind,
                 notify::EventKind::Create(_) | notify::EventKind::Modify(_) | notify::EventKind::Remove(_)
             ) {
-                let paths: Vec<String> =
-                    event.paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                // The app's own word index lives in the vault; reading it
+                // creates and removes SQLite side files.
+                let paths: Vec<String> = event
+                    .paths
+                    .iter()
+                    .filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(word_graph::db::DB_FILE_NAME)))
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                if paths.is_empty() {
+                    return;
+                }
                 let _ = app.emit(event_name, paths);
             }
         }
@@ -387,41 +396,88 @@ fn resolve_wikilink(root: String, target: String, from: String) -> Result<String
     }
 }
 
+/// Notes that `body` links to with standard Markdown links (`[text](../b.md)`),
+/// as vault-relative paths. `from` is the vault-relative path of the note.
+fn markdown_link_targets(idx: &obsidian_vault::VaultIndex, from: &str, body: &str) -> Vec<String> {
+    let dir = from.rsplit_once('/').map_or("", |(d, _)| d);
+    let mut targets = Vec::new();
+    for rest in body.split("](").skip(1) {
+        let href = match rest.strip_prefix('<') {
+            Some(quoted) => quoted.split('>').next(),
+            None => rest.split([')', ' ', '\n']).next(),
+        }
+        .unwrap_or_default();
+        let href = href.split(['#', '?']).next().unwrap_or_default();
+        if href.is_empty() || href.contains("://") {
+            continue;
+        }
+        let href = percent_decode(href);
+        let mut parts: Vec<&str> = if href.starts_with('/') { Vec::new() } else { dir.split('/').collect() };
+        for part in href.split('/') {
+            match part {
+                "." => {}
+                ".." => {
+                    parts.pop();
+                }
+                _ => parts.push(part),
+            }
+        }
+        parts.retain(|p| !p.is_empty());
+        let target = parts.join("/");
+        if idx.notes.contains_key(&target) {
+            targets.push(target);
+        }
+    }
+    targets
+}
+
 /// Nodes and links for the vault graph view. `focus` narrows to the direct
 /// neighborhood of one note (local graph).
 #[tauri::command]
 async fn graph_data(root: String, focus: Option<String>) -> Result<serde_json::Value, String> {
+    use std::collections::{BTreeSet, HashMap};
+
+    let focus_rel = match focus.as_deref() {
+        Some(f) => Some(vault_rel(&root, f).ok_or("The open file is not inside this vault")?),
+        None => None,
+    };
     let idx = obsidian_vault::get_index(Path::new(&root)).map_err(|e| e.to_string())?;
-    let mut edges: Vec<(String, String)> = Vec::new();
+    // A set, so notes linking to each other repeatedly get a single edge.
+    let mut edges: BTreeSet<(String, String)> = BTreeSet::new();
     for (from, links) in &idx.links {
         for link in links {
             if let obsidian_vault::Resolution::Resolved(to) = obsidian_vault::resolve_target(&idx, &link.target, Some(from)) {
-                edges.push((from.clone(), to));
+                edges.insert((from.clone(), to));
+            }
+        }
+        if let Ok(body) = std::fs::read_to_string(Path::new(&root).join(from)) {
+            for to in markdown_link_targets(&idx, from, &body) {
+                edges.insert((from.clone(), to));
             }
         }
     }
-    let focus_rel = focus.as_deref().and_then(|f| vault_rel(&root, f));
-    if let Some(center) = &focus_rel {
-        edges.retain(|(a, b)| a == center || b == center);
+    edges.retain(|(a, b)| a != b && focus_rel.as_ref().is_none_or(|center| a == center || b == center));
+
+    let mut degree: HashMap<&str, usize> = HashMap::new();
+    for (a, b) in &edges {
+        *degree.entry(a).or_default() += 1;
+        *degree.entry(b).or_default() += 1;
     }
-    let mut node_set: std::collections::BTreeSet<String> = edges
-        .iter()
-        .flat_map(|(a, b)| [a.clone(), b.clone()])
-        .collect();
+    let mut node_set: BTreeSet<&str> = degree.keys().copied().collect();
     match &focus_rel {
         Some(center) => {
-            node_set.insert(center.clone());
+            node_set.insert(center);
         }
         // The global graph also shows unlinked notes.
-        None => node_set.extend(idx.notes.keys().cloned()),
+        None => node_set.extend(idx.notes.keys().map(String::as_str)),
     }
     let nodes: Vec<serde_json::Value> = node_set
         .iter()
         .map(|p| {
             serde_json::json!({
                 "id": p,
-                "title": idx.notes.get(p).map(|n| n.title.clone()).unwrap_or_else(|| p.clone()),
-                "links": edges.iter().filter(|(a, b)| a == p || b == p).count(),
+                "title": idx.notes.get(*p).map_or(*p, |n| n.title.as_str()),
+                "links": degree.get(p).copied().unwrap_or(0),
             })
         })
         .collect();
@@ -1833,7 +1889,7 @@ struct WordGraphResponse {
 }
 
 #[tauri::command]
-fn word_graph_data(root: String) -> Result<WordGraphResponse, String> {
+async fn word_graph_data(root: String) -> Result<WordGraphResponse, String> {
     let vault_path = std::path::Path::new(&root);
     eprintln!("[WORD_GRAPH] Fetching graph data for vault: {}", vault_path.display());
 
@@ -1843,8 +1899,8 @@ fn word_graph_data(root: String) -> Result<WordGraphResponse, String> {
     })?;
 
     // Adaptive word limit
-    let vault_size = count_markdown_files(vault_path).unwrap_or(0);
-    let word_limit = std::cmp::min(100, std::cmp::max(1, vault_size / 10));
+    let vault_size = crate::word_graph::indexer::find_markdown_files(vault_path).map_or(0, |f| f.len());
+    let word_limit = (vault_size / 10).clamp(30, 100);
 
     let words = queries::get_top_words(&db, word_limit).map_err(|e| e.to_string())?;
 
@@ -1866,12 +1922,21 @@ fn word_graph_data(root: String) -> Result<WordGraphResponse, String> {
     let pairs = queries::get_word_pairs_for_graph(&db, &word_ids, 2)
         .map_err(|e| e.to_string())?;
 
+    // Frequent words nearly all co-occur. Keep each word's strongest links
+    // (pairs are sorted by count) so the graph is readable but connected.
+    const LINKS_PER_WORD: usize = 3;
+    let index_of: HashMap<i32, usize> = word_ids.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+    let mut link_counts = vec![0; word_ids.len()];
     let links: Vec<WordGraphLink> = pairs.into_iter().filter_map(|(w1_id, w2_id, count)| {
-        let source = word_ids.iter().position(|&id| id == w1_id)? as i32;
-        let target = word_ids.iter().position(|&id| id == w2_id)? as i32;
+        let (source, target) = (*index_of.get(&w1_id)?, *index_of.get(&w2_id)?);
+        if link_counts[source] >= LINKS_PER_WORD && link_counts[target] >= LINKS_PER_WORD {
+            return None;
+        }
+        link_counts[source] += 1;
+        link_counts[target] += 1;
         Some(WordGraphLink {
-            source,
-            target,
+            source: source as i32,
+            target: target as i32,
             weight: count,
         })
     }).collect();
@@ -1886,43 +1951,39 @@ fn word_graph_data(root: String) -> Result<WordGraphResponse, String> {
     })
 }
 
+/// Rebuild the word index; resolves when indexing has finished.
 #[tauri::command]
-fn index_vault_words(root: String) -> Result<(), String> {
-    let vault_path = std::path::Path::new(&root);
-    eprintln!("[WORD_GRAPH] Starting full index of vault: {}", vault_path.display());
-
-    // Spawn indexing in background
-    tauri::async_runtime::spawn_blocking(move || {
-        let vault_path = std::path::Path::new(&root);
-        match WordGraphDb::new(vault_path) {
-            Ok(db) => {
-                eprintln!("[WORD_GRAPH] Database opened, beginning indexing...");
-                match crate::word_graph::indexer::index_vault_full(&db, vault_path) {
-                    Ok(_) => eprintln!("[WORD_GRAPH] Full index completed successfully"),
-                    Err(e) => eprintln!("[WORD_GRAPH] Full index failed: {}", e),
-                }
-            }
-            Err(e) => eprintln!("[WORD_GRAPH] Failed to open database: {}", e),
-        }
-    });
-
-    Ok(())
+async fn index_vault_words(root: String) -> Result<(), String> {
+    run_word_index(root, crate::word_graph::indexer::index_vault_full).await
 }
 
 #[tauri::command]
-fn delta_index_vault_words(root: String, changed_files: Vec<String>) -> Result<(), String> {
-    // Spawn in background
-    tauri::async_runtime::spawn_blocking(move || {
-        let vault_path = std::path::PathBuf::from(&root);
-        let file_paths: Vec<std::path::PathBuf> = changed_files.iter()
-            .map(|f| vault_path.join(f))
-            .collect();
-        let db = WordGraphDb::new(&vault_path).map_err(|e| e.to_string())?;
-        crate::word_graph::indexer::index_vault_delta(&db, &vault_path, &file_paths)
-            .map_err(|e| e.to_string())
-    });
+async fn delta_index_vault_words(root: String, changed_files: Vec<String>) -> Result<(), String> {
+    run_word_index(root, move |db, vault_path| {
+        let files: Vec<PathBuf> = changed_files.iter().map(|f| vault_path.join(f)).collect();
+        crate::word_graph::indexer::index_vault_delta(db, vault_path, &files)
+    })
+    .await
+}
 
-    Ok(())
+/// Run an indexing job off the async runtime, one at a time.
+async fn run_word_index(
+    root: String,
+    job: impl FnOnce(&WordGraphDb, &Path) -> anyhow::Result<()> + Send + 'static,
+) -> Result<(), String> {
+    static INDEXING: Mutex<()> = Mutex::new(());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = INDEXING.lock().unwrap_or_else(|e| e.into_inner());
+        let vault_path = Path::new(&root);
+        WordGraphDb::new(vault_path)
+            .and_then(|db| job(&db, vault_path))
+            .map_err(|e| {
+                eprintln!("[WORD_GRAPH] Indexing {} failed: {:#}", vault_path.display(), e);
+                format!("{e:#}")
+            })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1931,24 +1992,6 @@ fn word_graph_notes(root: String, word: String) -> Result<Vec<String>, String> {
     let db = WordGraphDb::new(vault_path).map_err(|e| e.to_string())?;
     let notes = queries::get_notes_for_word(&db, &word).map_err(|e| e.to_string())?;
     Ok(notes)
-}
-
-fn count_markdown_files(path: &std::path::Path) -> std::io::Result<usize> {
-    let mut count = 0;
-    fn walk(path: &std::path::Path, count: &mut usize) -> std::io::Result<()> {
-        for entry in std::fs::read_dir(path)? {
-            let entry = entry?;
-            let path = entry.path();
-            if path.is_dir() && !path.file_name().unwrap_or_default().to_string_lossy().starts_with('.') {
-                walk(&path, count)?;
-            } else if path.extension().map(|e| e == "md").unwrap_or(false) {
-                *count += 1;
-            }
-        }
-        Ok(())
-    }
-    walk(path, &mut count)?;
-    Ok(count)
 }
 
 fn main() {
@@ -2121,6 +2164,33 @@ mod tests {
         // Local graph keeps only the focused note's neighborhood.
         let local = tauri::async_runtime::block_on(graph_data(root.clone(), Some(format!("{}/Note A.md", root)))).unwrap();
         assert!(local["nodes"].as_array().unwrap().len() <= g["nodes"].as_array().unwrap().len());
+    }
+
+    #[test]
+    fn graph_data_follows_markdown_links() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("docs/sub")).unwrap();
+        std::fs::write(
+            dir.path().join("docs/a.md"),
+            "[b](sub/b%20b.md#top) [b](<sub/b b.md>) [root](../root.md \"t\") [web](https://x.y/root.md) [gone](gone.md)",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("docs/sub/b b.md"), "[abs](/root.md) [self](b%20b.md)").unwrap();
+        std::fs::write(dir.path().join("root.md"), "no links").unwrap();
+        let root = dir.path().display().to_string();
+
+        let g = tauri::async_runtime::block_on(graph_data(root.clone(), None)).unwrap();
+        let link = |a: &str, b: &str| serde_json::json!({ "source": a, "target": b });
+        assert_eq!(
+            g["links"].as_array().unwrap(),
+            &[
+                link("docs/a.md", "docs/sub/b b.md"),
+                link("docs/a.md", "root.md"),
+                link("docs/sub/b b.md", "root.md"),
+            ]
+        );
+        // A focused file outside the vault is an error, not the global graph.
+        assert!(tauri::async_runtime::block_on(graph_data(root, Some("/etc/hostname".into()))).is_err());
     }
 
     #[test]
