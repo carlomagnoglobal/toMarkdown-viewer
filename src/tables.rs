@@ -1,5 +1,5 @@
-//! Tables for the viewer: spreadsheets, CSV, SQLite and Parquet, a page of rows
-//! at a time; and what is inside ZIP archives.
+//! Tables for the viewer: spreadsheets, CSV, SQLite, Parquet, ORC and Avro, a
+//! page of rows at a time; and what is inside ZIP archives.
 
 use calamine::{Data, Reader};
 use serde::Serialize;
@@ -94,6 +94,10 @@ pub fn read(path: &Path, page: &Page) -> Result<Table, String> {
         sqlite(path, page)
     } else if start.starts_with(b"PAR1") || ext == "parquet" {
         parquet(path, page)
+    } else if start.starts_with(b"ORC") || ext == "orc" {
+        guarded(|| orc(path, page))
+    } else if start.starts_with(b"Obj\x01") || ext == "avro" {
+        guarded(|| avro(path, page))
     } else if start.starts_with(b"PK") || start.starts_with(b"\xd0\xcf\x11\xe0") {
         spreadsheet(path, page)
     } else {
@@ -352,6 +356,145 @@ fn parquet(path: &Path, page: &Page) -> Result<Table, String> {
     Ok(Table { sheets: Vec::new(), sheet: 0, columns, rows: out.rows, total: out.seen })
 }
 
+/// A damaged file can make a library panic; that must not take the app down.
+fn guarded(work: impl FnOnce() -> Result<Table, String>) -> Result<Table, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| Err("This file is damaged".to_string()))
+}
+
+/// "2026-05-01 12:00:00", with a fraction only if there is one.
+fn time_text(time: Option<chrono::DateTime<chrono::Utc>>) -> String {
+    time.map_or("[invalid date]".to_string(), |t| t.format("%Y-%m-%d %H:%M:%S%.f").to_string())
+}
+
+fn orc(path: &Path, page: &Page) -> Result<Table, String> {
+    use arrow::util::display::{ArrayFormatter, FormatOptions};
+    use orc_rust::arrow_reader::ArrowReaderBuilder;
+    let fail = |e: &dyn std::fmt::Display| format!("This ORC file cannot be read: {e}");
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let builder = ArrowReaderBuilder::try_new(file).map_err(|e| fail(&e))?;
+    let schema = builder.schema();
+    let reader = builder.build();
+    let total = reader.total_row_count();
+    let columns = schema.fields().iter().take(MAX_COLUMNS).map(|f| {
+        let kind = if f.data_type().is_nested() { "NESTED".to_string() } else { f.data_type().to_string().to_uppercase() };
+        Column { name: f.name().clone(), kind }
+    });
+    let columns = columns.collect();
+    let options = FormatOptions::default().with_timestamp_format(Some("%Y-%m-%d %H:%M:%S%.f"));
+    let mut out = Collect::new(page);
+    let mut number = 0;
+    for batch in reader {
+        let batch = batch.map_err(|e| fail(&e))?;
+        let arrays = &batch.columns()[..batch.num_columns().min(MAX_COLUMNS)];
+        let cells = arrays.iter().map(|a| ArrayFormatter::try_new(a.as_ref(), &options)).collect::<Result<Vec<_>, _>>().map_err(|e| fail(&e))?;
+        for i in 0..batch.num_rows() {
+            number += 1;
+            out.add(number, || {
+                arrays
+                    .iter()
+                    .zip(&cells)
+                    .map(|(a, cell)| match a.data_type() {
+                        _ if arrow::array::Array::is_null(a, i) => None,
+                        arrow::datatypes::DataType::Binary => {
+                            let bytes = arrow::array::AsArray::as_binary::<i32>(a).value(i);
+                            Some(format!("[{} bytes]", bytes.len()))
+                        }
+                        _ => Some(cell.value(i).try_to_string().unwrap_or_else(|_| "[unreadable]".to_string())),
+                    })
+                    .collect()
+            });
+        }
+        if page.filter.is_empty() && out.rows.len() as u64 >= page.limit {
+            break;
+        }
+    }
+    let total = if page.filter.is_empty() { total } else { out.seen };
+    Ok(Table { sheets: Vec::new(), sheet: 0, columns, rows: out.rows, total })
+}
+
+fn avro(path: &Path, page: &Page) -> Result<Table, String> {
+    use apache_avro::{types::Value, Reader, Schema};
+    /// The type besides null, which most columns allow.
+    fn main_type(schema: &Schema) -> &Schema {
+        match schema {
+            Schema::Union(union) => {
+                let mut types = union.variants().iter().filter(|s| !matches!(s, Schema::Null));
+                match (types.next(), types.next()) {
+                    (Some(only), None) => only,
+                    _ => schema,
+                }
+            }
+            _ => schema,
+        }
+    }
+    fn kind(schema: &Schema) -> String {
+        match main_type(schema) {
+            Schema::Record(_) | Schema::Array(_) | Schema::Map(_) | Schema::Ref { .. } => "NESTED".to_string(),
+            // The name of the variant, such as "TimestampMillis".
+            other => format!("{other:?}").split(['(', ' ', '{']).next().unwrap_or_default().to_uppercase(),
+        }
+    }
+    fn text(value: &Value, schema: Option<&Schema>) -> Option<String> {
+        use chrono::DateTime;
+        let clock = |seconds: i64| format!("{:02}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60);
+        Some(match value {
+            Value::Null => return None,
+            Value::Union(_, inner) => return text(inner, schema.map(main_type)),
+            Value::Boolean(b) => b.to_string(),
+            Value::Int(n) => n.to_string(),
+            Value::Long(n) => n.to_string(),
+            Value::Float(n) => n.to_string(),
+            Value::Double(n) => n.to_string(),
+            Value::String(s) | Value::Enum(_, s) => s.clone(),
+            Value::Bytes(b) | Value::Fixed(_, b) => format!("[{} bytes]", b.len()),
+            Value::Date(days) => DateTime::from_timestamp(*days as i64 * 86400, 0).map_or("[invalid date]".to_string(), |d| d.format("%Y-%m-%d").to_string()),
+            Value::TimeMillis(n) => clock(*n as i64 / 1000),
+            Value::TimeMicros(n) => clock(n / 1_000_000),
+            Value::TimestampMillis(n) | Value::LocalTimestampMillis(n) => time_text(DateTime::from_timestamp_millis(*n)),
+            Value::TimestampMicros(n) | Value::LocalTimestampMicros(n) => time_text(DateTime::from_timestamp_micros(*n)),
+            Value::TimestampNanos(n) | Value::LocalTimestampNanos(n) => time_text(Some(DateTime::from_timestamp_nanos(*n))),
+            Value::Uuid(id) => id.to_string(),
+            Value::BigDecimal(n) => n.to_string(),
+            Value::Decimal(n) => {
+                let bytes = Vec::<u8>::try_from(n).ok()?;
+                match schema {
+                    Some(Schema::Decimal(d)) if bytes.len() <= 16 => decimal(&bytes, d.scale),
+                    _ => format!("[{} bytes]", bytes.len()),
+                }
+            }
+            nested => serde_json::Value::try_from(nested.clone()).map_or_else(|_| format!("{nested:?}"), |v| v.to_string()),
+        })
+    }
+    let fail = |e: apache_avro::Error| format!("This Avro file cannot be read: {e}");
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let reader = Reader::new(std::io::BufReader::new(file)).map_err(fail)?;
+    let schema = reader.writer_schema().clone();
+    // Files usually hold records; others have a single column.
+    let fields: Vec<(&str, &Schema)> = match &schema {
+        Schema::Record(record) => record.fields.iter().take(MAX_COLUMNS).map(|f| (f.name.as_str(), &f.schema)).collect(),
+        other => vec![("value", other)],
+    };
+    let mut out = Collect::new(page);
+    for (i, value) in reader.enumerate() {
+        let value = value.map_err(fail)?;
+        out.add(i as u64 + 1, || match &value {
+            Value::Record(cells) => cells.iter().zip(&fields).map(|((_, v), (_, s))| text(v, Some(main_type(s)))).collect(),
+            other => vec![text(other, fields.first().map(|f| f.1))],
+        });
+    }
+    let columns = fields.iter().map(|(name, s)| Column { name: name.to_string(), kind: kind(s) }).collect();
+    Ok(Table { sheets: Vec::new(), sheet: 0, columns, rows: out.rows, total: out.seen })
+}
+
+/// A big-endian two's complement number with `scale` decimals.
+fn decimal(bytes: &[u8], scale: usize) -> String {
+    let start = if bytes.first().is_some_and(|b| *b >= 128) { -1 } else { 0 };
+    let n = bytes.iter().fold(start, |n: i128, b| (n << 8) | *b as i128);
+    let digits = format!("{:0>width$}", n.unsigned_abs(), width = scale + 1);
+    let (whole, part) = digits.split_at(digits.len() - scale);
+    format!("{}{whole}{}{part}", if n < 0 { "-" } else { "" }, if scale > 0 { "." } else { "" })
+}
+
 // ---- ZIP archives ----
 
 #[derive(Serialize, Debug)]
@@ -504,9 +647,29 @@ mod tests {
     }
 
     #[test]
+    fn avro_values_are_readable() {
+        assert_eq!([decimal(&[0x04, 0xd2], 2), decimal(&[0xff], 2), decimal(&[5], 0), decimal(&[], 1)], ["12.34", "-0.01", "5", "0.0"]);
+        use apache_avro::{types::Value, Schema, Writer};
+        let schema = r#"{"type":"record","name":"r","fields":[{"name":"n","type":["null","string"]},{"name":"d","type":{"type":"int","logicalType":"date"}},{"name":"l","type":{"type":"array","items":"int"}}]}"#;
+        let schema = Schema::parse_str(schema).unwrap();
+        let mut writer = Writer::new(&schema, Vec::new()).unwrap();
+        for name in [Value::Union(0, Box::new(Value::Null)), Value::Union(1, Box::new(Value::String("ñ".into())))] {
+            let list = Value::Array(vec![Value::Int(1), Value::Int(2)]);
+            writer.append_value(Value::Record(vec![("n".into(), name), ("d".into(), Value::Date(1)), ("l".into(), list)])).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.avro");
+        std::fs::write(&file, writer.into_inner().unwrap()).unwrap();
+        let t = read(&file, &page(0, 0, 9, "")).unwrap();
+        assert_eq!(cells(&t), [["NULL", "1970-01-02", "[1,2]"], ["ñ", "1970-01-02", "[1,2]"]]);
+        assert_eq!(t.columns.iter().map(|c| c.kind.as_str()).collect::<Vec<_>>(), ["STRING", "DATE", "NESTED"]);
+        assert_eq!(read(&file, &page(0, 0, 9, "ñ")).unwrap().total, 1);
+    }
+
+    #[test]
     fn damaged_files_are_refused() {
         let dir = tempfile::tempdir().unwrap();
-        for (name, data) in [("a.parquet", &b"PAR1 not a table"[..]), ("a.parquet", b"x"), ("a.xlsx", b"PK\x03\x04junk"), ("a.db", b"SQLite format 3\0junk")] {
+        for (name, data) in [("a.parquet", &b"PAR1 not a table"[..]), ("a.parquet", b"x"), ("a.orc", b"ORC\nnot a table"), ("a.orc", b""), ("a.avro", b"Obj\x01\nnot a table"), ("a.avro", b"x"), ("a.xlsx", b"PK\x03\x04junk"), ("a.db", b"SQLite format 3\0junk")] {
             let file = dir.path().join(name);
             std::fs::write(&file, data).unwrap();
             assert!(read(&file, &page(0, 0, 9, "")).is_err(), "{name}");

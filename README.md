@@ -18,7 +18,7 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Word and OpenDocument text** (.doc, .docx, .docm, .dot, .dotx, .dotm, .odt, .ott) through [LibreOffice](https://www.libreoffice.org/), and **DVI** through dvipdfmx (`sudo apt install texlive-binaries texlive-fonts-recommended`)
 - **Tool bars for each kind of text**: Notepad menus for plain text, a tree view and source for XML, LaTeX with PDF preview (needs pdflatex), and code with an outline
 - **DjVu** scans (.djvu) with selectable text, and **SVG** drawings with an XML source editor
-- **Tables**: spreadsheets (.xlsx, .xlsm, .xlsb, .xls, .ods), CSV and TSV, SQLite databases and Parquet files, with a row filter; large files open a page at a time
+- **Tables**: spreadsheets (.xlsx, .xlsm, .xlsb, .xls, .ods), CSV and TSV, SQLite databases, and Parquet, ORC and Avro files, with a row filter; large files open a page at a time
 - **ZIP archives** (.zip, .jar): look at the files inside or extract them; **video and audio** (.mp4, .webm, .mkv, .mov, .mp3, .wav and more), as far as the system has the codecs
 - **Web archives** (.mht, .mhtm, .mhtml) with their pictures, read and edited like web pages
 - **File type settings** to choose how each extension opens

@@ -52,6 +52,9 @@ unrar = "0.5"
 calamine = "0.40"
 csv = "1"
 parquet = { version = "60", default-features = false, features = ["snap", "brotli", "flate2-zlib-rs", "lz4", "zstd"] }
+apache-avro = { version = "0.23", features = ["snappy", "zstandard", "bzip", "xz"] }
+orc-rust = { version = "0.9", default-features = false }
+arrow = { version = "59", default-features = false } # the version of orc-rust
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
@@ -89,6 +92,18 @@ opt-level = 3
 [profile.dev.package.bstr]
 opt-level = 3
 [profile.dev.package.rustc-hash]
+opt-level = 3
+[profile.dev.package.apache-avro]
+opt-level = 3
+[profile.dev.package.orc-rust]
+opt-level = 3
+[profile.dev.package.arrow-array]
+opt-level = 3
+[profile.dev.package.arrow-buffer]
+opt-level = 3
+[profile.dev.package.arrow-data]
+opt-level = 3
+[profile.dev.package.arrow-cast]
 opt-level = 3
 [profile.dev.package.djvu-rs]
 opt-level = 3

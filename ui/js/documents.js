@@ -18,7 +18,7 @@ const BEHAVIORS = {
 };
 const KNOWN_TYPES = {
   markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv'],
-  table: ['xlsx', 'xlsm', 'xlsb', 'xls', 'ods', 'parquet', 'sqlite', 'sqlite3', 'db', 'db3'], zip: ['zip', 'jar'],
+  table: ['xlsx', 'xlsm', 'xlsb', 'xls', 'ods', 'parquet', 'orc', 'avro', 'sqlite', 'sqlite3', 'db', 'db3'], zip: ['zip', 'jar'],
   media: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'flac', 'wav'],
   code: ('py js mjs cjs ts tsx jsx c h cpp cc cxx hpp cs java kt kts scala go rs swift rb php pl lua r jl dart ex exs erl hs clj lisp el '
     + 'sh bash zsh fish ps1 bat cmd sql pkb pks pls json jsonc yaml yml toml ini cfg conf env properties css scss less vue svelte '
@@ -616,7 +616,7 @@ async function openTable(path, me, current) {
         if (tag === 'th') {
           el.textContent = c.name;
           if (c.kind) { const kind = document.createElement('small'); kind.textContent = c.kind; el.append(kind); }
-        } else if (c === null) { if (t.sheets.length && docKind === 'table' && t.columns.some(k => k.kind)) { el.textContent = 'NULL'; el.className = 'null'; } }
+        } else if (c === null) { if (t.columns.some(k => k.kind)) { el.textContent = 'NULL'; el.className = 'null'; } }
         else {
           el.textContent = c;
           if (/^-?\d[\d.,\s]*%?$/.test(c)) el.className = 'number';
