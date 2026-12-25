@@ -109,3 +109,19 @@ fn test_code_viewer_save_clears_dirty() {
     assert!(!viewer.is_dirty(), "Viewer should not be dirty after save_content");
     assert_eq!(viewer.get_content(), new_content, "Content should remain unchanged after save");
 }
+
+#[test]
+fn test_code_viewer_highlights_common_languages() {
+    for (name, lang, code) in [
+        ("a.ts", "typescript", "const a: number = 1;"),
+        ("a.toml", "toml", "[a]\nb = 1"),
+        ("Dockerfile", "dockerfile", "FROM alpine"),
+        ("a.kt", "kotlin", "fun main() {}"),
+        ("a.ps1", "powershell", "Write-Host 'x'"),
+        ("a.pkb", "sql", "SELECT 1 FROM dual;"),
+        ("script", "plaintext", "#!/bin/bash\necho hi"),
+    ] {
+        let html = CodeViewer::new(PathBuf::from(name), lang.into(), code.into(), false).unwrap().render().unwrap();
+        assert!(html.matches("<span").count() > 1, "{name} is not highlighted: {html}");
+    }
+}

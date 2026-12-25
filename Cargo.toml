@@ -12,7 +12,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 to_markdown_mcp = "0.4"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-window-state = "2"
 pulldown-cmark = "0.13"
@@ -42,6 +42,12 @@ base64 = "0.23"
 crc32fast = "1"
 blake3 = "1"
 reqwest = { version = "0.13", features = ["stream"] }
+two-face = "0.5"
+encoding_rs = "0.8"
+zip = { version = "8", default-features = false, features = ["deflate"] }
+unrar = "0.5"
+# Same version to_markdown_mcp uses, for token counts over a whole vault.
+tiktoken-rs = "0.12"
 
 # Already in the dependency tree via tauri (same versions); declared directly
 # only to read the macOS drag pasteboard for browser image drops.
@@ -54,3 +60,21 @@ tempfile = "3.27"
 
 [lints.clippy]
 uninlined_format_args = "allow"
+
+# Unoptimized, analyzing a vault's text takes minutes instead of seconds.
+[profile.dev.package.tiktoken-rs]
+opt-level = 3
+[profile.dev.package.fancy-regex]
+opt-level = 3
+[profile.dev.package.regex-automata]
+opt-level = 3
+[profile.dev.package.regex-syntax]
+opt-level = 3
+[profile.dev.package.aho-corasick]
+opt-level = 3
+[profile.dev.package.memchr]
+opt-level = 3
+[profile.dev.package.bstr]
+opt-level = 3
+[profile.dev.package.rustc-hash]
+opt-level = 3

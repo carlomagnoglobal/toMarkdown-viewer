@@ -1,7 +1,12 @@
 //! Hex dump file viewer implementation
 
 use super::traits::{FileViewer, ViewerError, ViewerState};
+use crate::syntax::escape_html;
 use std::path::PathBuf;
+
+/// Only the start of a binary file is shown; rendering millions of rows would
+/// freeze the window.
+pub const MAX_DISPLAY_BYTES: usize = 64 * 1024;
 
 /// Viewer for binary files displayed as hexadecimal
 ///
@@ -71,13 +76,25 @@ impl HexViewer {
 
         format!(
             "<tr><td>{}</td><td>{}</td><td>{}</td></tr>",
-            offset_str, hex_str, ascii_str
+            offset_str, hex_str, escape_html(&ascii_str)
         )
+    }
+
+    fn shown(&self) -> &[u8] {
+        &self.bytes[..self.bytes.len().min(MAX_DISPLAY_BYTES)]
+    }
+
+    fn truncation_note(&self) -> String {
+        let shown = self.shown().len();
+        if self.total_size as usize <= shown {
+            return String::new();
+        }
+        format!("<p>Showing the first {} of {} bytes.</p>", shown, self.total_size)
     }
 
     /// Render as raw text (lossy UTF-8 conversion)
     fn render_as_text(&self) -> String {
-        String::from_utf8_lossy(&self.bytes).to_string()
+        String::from_utf8_lossy(self.shown()).to_string()
     }
 
     /// Render as base64
@@ -85,7 +102,7 @@ impl HexViewer {
         const STANDARD: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut result = String::new();
 
-        for chunk in self.bytes.chunks(3) {
+        for chunk in self.shown().chunks(3) {
             let b1 = chunk[0];
             let b2 = chunk.get(1).copied().unwrap_or(0);
             let b3 = chunk.get(2).copied().unwrap_or(0);
@@ -127,13 +144,15 @@ impl HexViewer {
         );
 
         // Process bytes in 16-byte chunks
-        for (i, chunk) in self.bytes.chunks(16).enumerate() {
+        for (i, chunk) in self.shown().chunks(16).enumerate() {
             let offset = (i as u64) * 16;
             let row = Self::format_hex_line(offset, chunk);
             html.push_str(&format!(r#"<tr style="border-bottom: 1px solid var(--border); hover-color: var(--hover);">{}</tr>"#, row));
         }
 
-        html.push_str("</tbody></table></div>");
+        html.push_str("</tbody></table>");
+        html.push_str(&self.truncation_note());
+        html.push_str("</div>");
         html
     }
 
@@ -141,15 +160,11 @@ impl HexViewer {
     pub fn render_text_html(&self) -> String {
         let text = self.render_as_text();
         // Escape HTML special characters
-        let escaped = text
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;")
-            .replace('\'', "&#39;");
+        let escaped = escape_html(&text);
         format!(
-            r#"<div style="padding: 20px; background: var(--bg); color: var(--fg); font-family: monospace; font-size: 13px; white-space: pre-wrap; word-wrap: break-word; line-height: 1.5;"><code>{}</code></div>"#,
-            escaped
+            r#"<div style="padding: 20px; background: var(--bg); color: var(--fg); font-family: monospace; font-size: 13px; white-space: pre-wrap; word-wrap: break-word; line-height: 1.5;"><code>{}</code>{}</div>"#,
+            escaped,
+            self.truncation_note()
         )
     }
 
@@ -157,8 +172,9 @@ impl HexViewer {
     pub fn render_base64_html(&self) -> String {
         let b64 = self.render_as_base64();
         format!(
-            r#"<div style="padding: 20px; background: var(--bg); color: var(--fg); font-family: monospace; font-size: 13px; white-space: pre-wrap; word-wrap: break-word; line-height: 1.5;"><code>{}</code></div>"#,
-            b64
+            r#"<div style="padding: 20px; background: var(--bg); color: var(--fg); font-family: monospace; font-size: 13px; white-space: pre-wrap; word-wrap: break-word; line-height: 1.5;"><code>{}</code>{}</div>"#,
+            b64,
+            self.truncation_note()
         )
     }
 }

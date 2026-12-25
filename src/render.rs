@@ -6,8 +6,9 @@
 use std::path::{Path, PathBuf};
 
 use pulldown_cmark::{html, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
-use syntect::html::{css_for_theme_with_class_style, ClassStyle, ClassedHTMLGenerator};
-use syntect::util::LinesWithEndings;
+use syntect::html::{css_for_theme_with_class_style, ClassStyle};
+
+use crate::syntax::{self, escape_html, SYNTAXES};
 
 use to_markdown_mcp::obsidian::{callout, vault, wikilink};
 
@@ -30,20 +31,10 @@ impl RenderOpts<'_> {
     pub const PLAIN: RenderOpts<'static> = RenderOpts { file_dir: None, vault_root: None };
 }
 
-static SYNTECT: once_cell::sync::Lazy<(
-    syntect::parsing::SyntaxSet,
-    syntect::highlighting::ThemeSet,
-)> = once_cell::sync::Lazy::new(|| {
-    (
-        syntect::parsing::SyntaxSet::load_defaults_newlines(),
-        syntect::highlighting::ThemeSet::load_defaults(),
-    )
-});
-
 /// Class-based syntax CSS for both app themes, scoped so the frontend can
 /// inject it once and have code follow the active theme.
 pub fn syntax_css() -> String {
-    let themes = &SYNTECT.1;
+    let themes = syntect::highlighting::ThemeSet::load_defaults();
     let light = css_for_theme_with_class_style(&themes.themes["InspiredGitHub"], ClassStyle::Spaced)
         .unwrap_or_default();
     let dark = css_for_theme_with_class_style(&themes.themes["base16-eighties.dark"], ClassStyle::Spaced)
@@ -71,21 +62,22 @@ pub fn syntax_css() -> String {
             .collect::<Vec<_>>()
             .join("\n")
     };
+    let any_of = |names: &[&str]| -> String {
+        names.iter().map(|n| format!("[data-theme=\"{n}\"]")).collect::<Vec<_>>().join(",")
+    };
     // Light rules must be hard-scoped to the light themes (not just outranked):
     // InspiredGitHub ships JSON rules dozens of classes deep whose specificity
     // beats any theme-prefixed dark selector.
     format!(
-        "{}\n{}\n@media (prefers-color-scheme: light) {{\n{}\n}}\n{}\n@media (prefers-color-scheme: dark) {{\n{}\n}}\n",
+        "{}\n{}\n{}\n{}\n@media (prefers-color-scheme: light) {{\n{}\n}}\n{}\n@media (prefers-color-scheme: dark) {{\n{}\n}}\n",
         scope(&light, ":root[data-theme=\"light\"]"),
         scope(&light, ":root[data-theme=\"sepia\"]"),
+        scope(&light, &format!(":root:is({})", any_of(&["rose", "blue", "lightblue", "green", "lightgreen", "gold", "silver"]))),
+        scope(&dark, &format!(":root:is({})", any_of(&["darkblue", "darkgreen", "darkrose", "darkgold", "darksilver", "blacksilver"]))),
         scope(&light, ":root[data-theme=\"system\"]"),
         scope(&dark, ":root[data-theme=\"dark\"]"),
         scope(&dark, ":root[data-theme=\"system\"]"),
     )
-}
-
-fn escape_html(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 fn percent_encode(s: &str) -> String {
@@ -510,17 +502,10 @@ fn transclude_note(link: &wikilink::WikiLink, opts: &RenderOpts, depth: usize) -
 // ---- Markdown → HTML with highlighted code ----
 
 fn highlight_code(code: &str, lang: &str) -> String {
-    let (syntax_set, _) = &*SYNTECT;
-    let syntax = syntax_set
+    let syntax = SYNTAXES
         .find_syntax_by_token(lang)
-        .unwrap_or_else(|| syntax_set.find_syntax_plain_text());
-    let mut gen = ClassedHTMLGenerator::new_with_class_style(syntax, syntax_set, ClassStyle::Spaced);
-    for line in LinesWithEndings::from(code) {
-        if gen.parse_html_for_line_which_includes_newline(line).is_err() {
-            return format!("<pre><code>{}</code></pre>", escape_html(code));
-        }
-    }
-    format!("<pre class=\"code\"><code>{}</code></pre>", gen.finalize())
+        .unwrap_or_else(|| SYNTAXES.find_syntax_plain_text());
+    format!("<pre class=\"code\"><code>{}</code></pre>", syntax::highlight(code, syntax))
 }
 
 fn md_to_html(md: &str) -> String {

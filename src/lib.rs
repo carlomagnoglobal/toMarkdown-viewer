@@ -7,6 +7,7 @@ pub mod file_types;
 pub mod image_zoom;
 pub mod logging;
 pub mod state;
+pub mod syntax;
 pub mod vault;
 pub mod viewers;
 pub mod word_graph;

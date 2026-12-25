@@ -164,7 +164,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   }
   #sidebar {
-    width: 280px; min-width: 180px; max-width: 50vw; resize: horizontal;
+    width: 280px; min-width: 180px; max-width: 60vw;
     overflow: auto; border-right: 1px solid var(--border);
     background: var(--sidebar-bg); padding: 8px; flex-shrink: 0;
     display: flex; flex-direction: column;
@@ -376,7 +376,7 @@
     cursor: pointer;
     font-size: 12px;
   }
-  .graph-mode-btn.active {
+  #graph-head .graph-mode-btn.active {
     background: var(--accent);
     color: white;
     border-color: var(--accent);
@@ -436,6 +436,11 @@
   }
   #graph-status { flex: 1; min-width: 0; color: var(--muted); font-size: 12px;
                   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #graph-text-panel { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  #graph-box.text #graph-text-panel { display: flex; }
+  #graph-box.text #graph-canvas, #graph-box.text #graph-filter, #graph-box.text #graph-zoom-controls { display: none; }
+  #graph-text-body { flex: 1; min-height: 0; }
+  #graph-toggle { flex-shrink: 0; }
   #graph-canvas { flex: 1; width: 100%; min-height: 0; }
   #graph-tooltip { position: fixed; z-index: 1000; max-width: 240px; padding: 8px; pointer-events: none;
                    background: var(--bg); border: 1px solid var(--border); border-radius: 4px; font-size: 12px; }
@@ -531,7 +536,67 @@
   pre.mermaid { background: none; border: none; text-align: center; }
   .math-block { text-align: center; margin: 12px 0; }
   audio, video { max-width: 100%; }
-  body.zen #sidebar, body.zen #statusbar, body.zen #tabbar { display: none !important; }
+  body.no-sidebar #sidebar { display: none; }
+  #sidebar-toggle { width: 14px; flex-shrink: 0; padding: 0; border: none; border-right: 1px solid var(--border);
+                    background: var(--sidebar-bg); color: var(--muted); cursor: pointer; font-size: 14px; }
+  #sidebar-grip { width: 6px; margin: 0 -3px; flex-shrink: 0; cursor: col-resize; z-index: 5; touch-action: none; }
+  #sidebar-grip:hover, #sidebar-grip.dragging { background: var(--accent); }
+  .no-sidebar #sidebar-grip, body.zen #sidebar-grip { display: none; }
+  #doc-bar { border-bottom: 1px solid var(--border); background: var(--sidebar-bg); padding: 4px 8px; }
+  .bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 1px 0; }
+  .bar-row button, .bar-row select, .bar-color, #html-tabs button {
+    min-width: 26px; height: 26px; padding: 0 7px; border: 1px solid transparent; border-radius: 5px;
+    background: transparent; color: var(--fg); font-size: 12px; cursor: pointer; }
+  .bar-row button:hover, .bar-color:hover, #html-tabs button:hover:enabled { background: var(--hover); }
+  .bar-row button.on { background: var(--active); border-color: var(--border); }
+  .bar-row button svg { vertical-align: middle; }
+  .bar-row select { border-color: var(--border); background: var(--bg); max-width: 150px; }
+  .bar-sep { width: 1px; height: 18px; margin: 0 5px; background: var(--border); }
+  .bar-color { position: relative; display: inline-flex; align-items: center; }
+  .bar-color input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .page-input { width: 44px; height: 24px; text-align: right; font-size: 12px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--fg); }
+  .page-label { font-size: 12px; color: var(--muted); padding: 0 6px; min-width: 40px; text-align: center; }
+  #rich-wrap, #viewer-wrap { flex: 1; min-height: 0; display: none; position: relative; overflow: auto; }
+  #rich-wrap.show, #viewer-wrap.show { display: block; }
+  #rich-wrap iframe, #viewer-wrap iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+  /* Documents are shown as on paper, whatever the theme. */
+  .rtf-page { background: #fff; color: #000; font: 12pt/1.25 Arial, sans-serif; max-width: 816px; min-height: 60vh;
+              margin: 20px auto; padding: 60px 72px; border: 1px solid var(--border); box-shadow: 0 1px 6px rgba(0,0,0,.15);
+              outline: none; overflow-wrap: anywhere; white-space: pre-wrap; tab-size: 48px; }
+  .rtf-page p { margin: 0; }
+  .rtf-page ul, .rtf-page ol { margin: 0; padding-left: 36pt; white-space: normal; }
+  .rtf-page li { white-space: pre-wrap; }
+  .rtf-page table, #content .rtf-page table { border-collapse: collapse; white-space: normal; width: auto; display: table; }
+  .rtf-page td, #content .rtf-page td { border: 1px solid #000; padding: 0 5.4pt; vertical-align: top; white-space: pre-wrap; background: none; }
+  .rtf-page table.borderless td, #content .rtf-page table.borderless td { border: 1px dotted #ccc; }
+  .rtf-page a, #content .rtf-page a { color: #0563c1; }
+  .rtf-page img { max-width: 100%; }
+  .rtf-page hr.page-break { border: 0; border-top: 1px dashed #999; margin: 16px -72px; }
+  .rtf-raw { background: #eee; color: #555; border: 1px solid #ccc; border-radius: 3px; padding: 0 4px; font-size: 9pt; }
+  #html-tabs { display: flex; gap: 2px; padding: 3px 8px; border-top: 1px solid var(--border); background: var(--sidebar-bg); }
+  #html-tabs button.active { background: var(--bg); border-color: var(--border); font-weight: 600; }
+  #html-tabs button:disabled { opacity: .45; cursor: default; }
+  #doc-bar[hidden], #html-tabs[hidden], .rtf-page[hidden] { display: none; }
+  .pdf-scroll { position: absolute; inset: 0; overflow: auto; background: color-mix(in srgb, var(--fg) 14%, var(--bg)); }
+  .viewer-note { padding: 20vh 24px 0; text-align: center; color: var(--muted); }
+  #viewer-wrap foliate-view { display: block; height: 100%; }
+  .comic { height: 100%; overflow: auto; position: relative; background: #1b1b1b; outline: none; }
+  .comic img { display: block; margin: 0 auto 8px; max-width: 100%; color: #ccc; }
+  .comic.fit-page img { height: calc(100vh - 130px); object-fit: contain; }
+  .comic img.waiting { width: min(100%, 700px); aspect-ratio: 2 / 3; }
+  .dialog-box > h3 { margin: 0 0 6px; font-size: 14px; }
+  .dialog-box > p { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+  #types-filter { width: 100%; padding: 7px 10px; font-size: 13px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); }
+  #types-list { height: 46vh; overflow: auto; margin: 10px 0; }
+  .type-row { display: flex; align-items: center; justify-content: space-between; padding: 3px 6px; font-size: 13px; }
+  .type-row.changed span { font-weight: 700; color: var(--accent); }
+  .type-row select { width: 240px; padding: 3px; font-size: 12px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--fg); }
+  .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .dialog-actions button { padding: 6px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; font-size: 13px; }
+  .dialog-actions button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  #editor-wrap.nowrap #editor, #editor-wrap.nowrap #editor-backdrop { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+  #sidebar-toggle:hover { background: var(--hover); color: var(--fg); }
+  body.zen #sidebar, body.zen #sidebar-toggle, body.zen #statusbar, body.zen #tabbar { display: none !important; }
   /* Always-visible scrollbars (macOS overlay scrollbars hide until scrolled) */
   #scroll, #live-wrap, #sidebar, #editor, #edit-preview, #note-panel,
   #switcher-results, #result-body { scrollbar-gutter: stable; }
@@ -556,22 +621,76 @@
     font-size: 12.5px; line-height: 1.5;
   }
   #hover-pop .pop-path { color: var(--muted); font-size: 11px; margin-bottom: 6px; }
-  #tabbar { display: flex; gap: 2px; background: var(--sidebar-bg); border-bottom: 1px solid var(--border);
-            overflow-x: auto; flex-shrink: 0; min-height: 30px; }
-  #tabbar:empty { display: none; }
-  .tab { display: flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 12px;
+  #tabbar { display: flex; background: var(--sidebar-bg); border-bottom: 1px solid var(--border);
+            flex-shrink: 0; min-height: 32px; }
+  #tabbar[hidden], #tabbar [hidden], #tabs-menu[hidden] { display: none; }
+  #tabbar > button { border: none; border-left: 1px solid var(--border); background: none; color: var(--muted);
+                     cursor: pointer; font-size: 13px; padding: 0 9px; flex-shrink: 0; }
+  #tabbar > button:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+  #tabbar > button:disabled { opacity: .35; cursor: default; }
+  #tabstrip { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  #tabstrip::-webkit-scrollbar { display: none; }
+  .tab { display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 10px; font-size: 12px;
          border-right: 1px solid var(--border); cursor: pointer; color: var(--muted);
-         white-space: nowrap; max-width: 200px; }
-  .tab.active { background: var(--bg); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
-  .tab .close { border: none; background: none; color: var(--muted); cursor: pointer;
-                font-size: 13px; padding: 0 2px; border-radius: 3px; }
-  .tab .close:hover { background: var(--hover); color: var(--fg); }
-  .tab span.t { overflow: hidden; text-overflow: ellipsis; }
+         white-space: nowrap; flex: 0 1 auto; min-width: 130px; max-width: 240px; user-select: none; }
+  .tab:hover { background: var(--hover); }
+  .tab.active { background: var(--bg); color: var(--fg); box-shadow: inset 0 2px var(--accent); }
+  .tab.dragging { opacity: .6; }
+  .tab button, .tabs-menu-row button { border: none; background: none; color: var(--muted); cursor: pointer;
+                font-size: 13px; line-height: 1; padding: 3px 4px; border-radius: 3px; flex-shrink: 0; }
+  .tab button:hover, .tabs-menu-row button:hover { background: var(--active); color: var(--fg); }
+  .wide-toggle.on, #zen-wide.on { color: var(--accent) !important; }
+  .tab span.t, .tabs-menu-row .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .tab .dir, .tabs-menu-row .dir { color: var(--muted); font-size: .9em; }
+  #tabs-menu { position: absolute; top: 34px; right: 6px; z-index: 60; width: 360px; max-width: calc(100% - 12px);
+               background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); }
+  #tabs-menu-filter { width: 100%; padding: 9px 12px; border: none; border-bottom: 1px solid var(--border);
+                      border-radius: 8px 8px 0 0; background: var(--bg); color: var(--fg); font-size: 13px; outline: none; }
+  #tabs-menu-list { max-height: 60vh; overflow-y: auto; padding: 4px; }
+  .tabs-menu-row { display: flex; align-items: center; padding: 4px 8px; border-radius: 5px; cursor: pointer;
+                   font-size: 12.5px; white-space: nowrap; }
+  .tabs-menu-row:hover { background: var(--hover); }
+  .tabs-menu-row.sel { background: var(--active); }
+  .tabs-menu-row.current { font-weight: 600; }
+  /* Full width is a per-tab choice; the default is the 860px reading column. */
+  body.wide #content, body.wide #live-doc { max-width: none; }
+  #zen-controls { display: none; position: absolute; top: 8px; right: 18px; z-index: 55; gap: 4px; opacity: .35;
+                  transition: opacity .15s; }
+  body.zen #zen-controls { display: flex; }
+  #zen-controls:hover, #zen-controls:focus-within { opacity: 1; }
+  #zen-controls button { padding: 4px 9px; border: 1px solid var(--border); border-radius: 6px;
+                         background: var(--bg); color: var(--fg); cursor: pointer; font-size: 12px; }
+  #conflict-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 14px; font-size: 13px; flex-shrink: 0;
+                  background: color-mix(in srgb, var(--accent) 14%, var(--bg)); border-bottom: 1px solid var(--accent); }
+  #conflict-bar[hidden] { display: none; }
+  #conflict-bar span { flex: 1; min-width: 200px; }
+  #conflict-bar button, #vaults-open { padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px;
+                         background: var(--bg); color: var(--fg); cursor: pointer; font-size: 12px; }
+  #conflict-bar button:hover, #vaults-open:hover { background: var(--hover); }
+  #vaults-open { width: 100%; margin-top: 8px; }
+  .vault-row .t small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  .vault-row.current { background: var(--active); font-weight: 600; }
+  .code-view { display: flex; background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; }
+  #content .code-view pre { margin: 0; border: none; background: none; line-height: 1.5; tab-size: 4;
+                            font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #content .code-view pre code { font: inherit; }
+  #content .code-view .line-numbers { color: var(--muted); text-align: right; user-select: none; -webkit-user-select: none;
+                                      flex-shrink: 0; overflow: hidden; padding-right: 8px; }
+  #content .code-view .code { flex: 1; min-width: 0; }
+  .binary-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .binary-actions button { padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px;
+                           background: var(--bg); color: var(--fg); cursor: pointer; font-size: 12px; }
+  .binary-actions button:hover { background: var(--hover); }
+  .binary-actions button.active { border-color: var(--accent); color: var(--accent); }
+  /* Code has no Markdown preview and no note actions. */
+  #editor-wrap.code #edit-preview, #editor-wrap.code .md-only { display: none; }
+  #editor-wrap.code #editor, #editor-wrap.code #editor-backdrop { tab-size: 4; }
   #ctx-menu { position: fixed; z-index: 80; display: none; min-width: 180px; background: var(--bg);
               border: 1px solid var(--border); border-radius: 8px; padding: 4px;
               box-shadow: var(--shadow); font-size: 13px; }
   #ctx-menu > div { padding: 6px 12px; border-radius: 5px; cursor: pointer; display: flex;
                     align-items: center; justify-content: space-between; }
+  #ctx-menu .key { margin-left: 28px; color: var(--muted); font-size: 12px; white-space: nowrap; }
   #ctx-menu > div:hover { background: var(--hover); }
   #ctx-menu > div.danger:hover { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
   #ctx-menu > div.has-submenu::after { content: "▸"; color: var(--muted); margin-left: 8px; font-size: 11px; }
@@ -580,18 +699,12 @@
                        box-shadow: var(--shadow); font-size: 12px; }
   #ctx-menu .submenu > div { padding: 5px 12px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
   #ctx-menu .submenu > div:hover { background: var(--hover); }
-  .tab-context-menu { position: fixed; z-index: 90; display: none; min-width: 160px; background: var(--bg);
-                      border: 1px solid var(--border); border-radius: 8px; padding: 4px;
-                      box-shadow: var(--shadow); font-size: 12px; }
-  .tab-context-item { padding: 6px 12px; border-radius: 5px; cursor: pointer; white-space: nowrap; user-select: none; }
-  .tab-context-item:hover { background: var(--hover); }
-  .tab-context-item[data-action="closeAll"]:hover { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
-  .tab span.t.dirty { color: var(--danger); font-weight: 500; }
-  .tab span.t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #pins-box .section-title { margin-top: 0; }
   .pin-row { display: flex; align-items: center; padding: 2px 6px; border-radius: 4px;
              cursor: pointer; font-size: 12.5px; }
   .pin-row:hover { background: var(--hover); }
+  .pin-row .close { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 3px; }
+  .pin-row .close:hover { background: var(--active); color: var(--fg); }
   .pin-row .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #graph-filter { padding: 4px 8px; font-size: 12px; border: 1px solid var(--border);
                   border-radius: 6px; background: var(--bg); color: var(--fg); width: 160px; }
@@ -643,20 +756,20 @@
   #result-head button { margin-left: auto; padding: 4px 10px; border: 1px solid var(--border);
                         border-radius: 6px; background: var(--bg); color: var(--fg);
                         cursor: pointer; font-size: 12px; }
-  #result-tabs { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--border);
+  .section-tabs { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--border);
                  background: var(--sidebar-bg); flex-shrink: 0; }
-  #result-tabs:empty { display: none; }
-  #result-tabs button {
+  .section-tabs:empty { display: none; }
+  .section-tabs button {
     padding: 7px 12px; border: none; background: none; color: var(--muted);
     cursor: pointer; font-size: 12.5px; border-bottom: 2px solid transparent;
   }
-  #result-tabs button:hover { color: var(--fg); }
-  #result-tabs button.active { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
-  #result-body { overflow-y: auto; padding: 14px 18px; line-height: 1.6; font-size: 14px; }
-  #result-body table { border-collapse: collapse; width: 100%; }
-  #result-body th, #result-body td { border: 1px solid var(--border); padding: 4px 10px; font-size: 13px; }
-  #result-body th { background: var(--code-bg); text-align: left; position: sticky; top: -14px; }
-  #result-body tr:nth-child(even) td { background: color-mix(in srgb, var(--code-bg) 55%, transparent); }
+  .section-tabs button:hover { color: var(--fg); }
+  .section-tabs button.active { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+  .section-body { overflow-y: auto; padding: 14px 18px; line-height: 1.6; font-size: 14px; }
+  .section-body table { border-collapse: collapse; width: 100%; }
+  .section-body th, .section-body td { border: 1px solid var(--border); padding: 4px 10px; font-size: 13px; }
+  .section-body th { background: var(--code-bg); text-align: left; position: sticky; top: -14px; }
+  .section-body tr:nth-child(even) td { background: color-mix(in srgb, var(--code-bg) 55%, transparent); }
   #result-body pre { background: var(--code-bg); border: 1px solid var(--border);
                      border-radius: 6px; padding: 10px; overflow-x: auto; }
   #settings-box label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
@@ -748,8 +861,9 @@
   .deleted-file-item .file-size { color: var(--muted); font-size: 11px; }
   .deleted-file-item .delete-time { color: var(--muted); font-size: 11px; }
   @media print {
-    #sidebar, #statusbar, #error, #tabbar, #read-progress, #toast-stack { display: none !important; }
-    #main, #scroll { overflow: visible !important; }
+    #sidebar, #sidebar-grip, #sidebar-toggle, #doc-bar, #html-tabs, #conflict-bar, #statusbar, #error, #tabbar, #tabs-menu, #zen-controls, #read-progress, #toast-stack { display: none !important; }
+    #main, #scroll, #rich-wrap { overflow: visible !important; }
+    .rtf-page { border: 0; box-shadow: none; margin: 0; padding: 0; max-width: none; }
     body { height: auto; overflow: visible; }
     #content { max-width: none; padding: 0; font-size: 12pt; }
     #content pre, #content blockquote, #content table { break-inside: avoid; }
@@ -800,11 +914,13 @@
       </div>
     </div>
     <div id="tabs">
+      <button data-pane="vaults-pane">Vaults</button>
       <button data-pane="files-pane" class="active">Files</button>
       <button data-pane="search-pane">Search</button>
       <button data-pane="tags-pane">Tags</button>
       <button data-pane="tasks-pane">Tasks</button>
     </div>
+    <div id="vaults-pane" class="pane"><div id="vaults-list"></div><button id="vaults-open">Open another folder…</button></div>
     <div id="files-pane" class="pane active">
       <div id="pins-box"></div>
       <div id="recents-box"></div>
@@ -826,10 +942,30 @@
     <div id="tasks-pane" class="pane"><div id="tasks-list"><div class="empty-state">Open a vault to list its tasks.</div></div></div>
     <div id="note-panel"></div>
   </div>
+  <div id="sidebar-grip" role="separator" aria-orientation="vertical" title="Drag to change the width; double-click to reset"></div>
+  <button id="sidebar-toggle"></button>
   <div id="main">
     <div id="read-progress"></div>
-    <div id="tabbar"></div>
+    <div id="tabbar" hidden>
+      <button id="tabs-left" title="Scroll tabs left" aria-label="Scroll tabs left">‹</button>
+      <div id="tabstrip" role="tablist"></div>
+      <button id="tabs-right" title="Scroll tabs right" aria-label="Scroll tabs right">›</button>
+      <button id="tabs-all" title="All open tabs (Ctrl+Shift+A)"></button>
+      <button id="tabs-zen" title="Zen mode: hide the sidebar and tabs (Ctrl+Shift+Z)" aria-label="Zen mode">⛶</button>
+    </div>
+    <div id="tabs-menu" hidden>
+      <input id="tabs-menu-filter" placeholder="Search open tabs…" aria-label="Search open tabs">
+      <div id="tabs-menu-list"></div>
+    </div>
+    <div id="zen-controls">
+      <button id="zen-prev" title="Previous tab (Ctrl+Shift+Tab)" aria-label="Previous tab">‹</button>
+      <button id="zen-next" title="Next tab (Ctrl+Tab)" aria-label="Next tab">›</button>
+      <button id="zen-wide" title="Full width for this tab (Ctrl+Shift+L)" aria-label="Full width">↔</button>
+      <button id="zen-exit" title="Exit zen mode (Ctrl+Shift+Z)">Exit zen</button>
+    </div>
     <div id="error"></div>
+    <div id="conflict-bar" role="alert" hidden></div>
+    <div id="doc-bar" role="toolbar" aria-label="Document tools" hidden></div>
     <div id="scroll">
       <div id="content"><p id="placeholder">Open a folder or file — or drop one here.</p></div>
     </div>
@@ -840,9 +976,8 @@
         <button id="find-next">Next</button>
         <button id="replace-one">Replace</button>
         <button id="replace-all">All</button>
-        <button id="insert-table" title="Insert a table skeleton">Table</button>
-        <button id="edit-props" title="Edit YAML frontmatter">Properties</button>
-        <button id="rename-btn" title="Rename note, rewriting inbound links">Rename</button>
+        <button class="md-only" id="edit-props" title="Edit YAML frontmatter">Properties</button>
+        <button class="md-only" id="rename-btn" title="Rename note, rewriting inbound links">Rename</button>
         <span id="save-state"></span>
       </div>
       <div id="edit-split">
@@ -851,6 +986,13 @@
       </div>
     </div>
     <div id="live-wrap"><div id="live-doc"></div></div>
+    <div id="rich-wrap"><div id="rtf-editor" class="rtf-page" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Document" hidden></div></div>
+    <div id="viewer-wrap"></div>
+    <div id="html-tabs" hidden>
+      <button data-mode="rich" title="Edit the page as it looks">Normal</button>
+      <button data-mode="split" title="Edit the HTML source">HTML</button>
+      <button data-mode="read" title="See the finished page">Preview</button>
+    </div>
     <div id="statusbar"><span id="stats" role="button" tabindex="0" title="Click for full text analysis (tokens, frequencies)"></span><span id="sel-stats"></span><span id="live" class="live"></span></div>
   </div>
   <div id="autocomplete"></div>
@@ -868,6 +1010,15 @@
       </div>
     </div>
   </div>
+  <div id="types-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="types-title">
+    <div class="dialog-box">
+      <h3 id="types-title">File types</h3>
+      <p>Choose how files open, by extension. To add a type, write its extension.</p>
+      <input id="types-filter" placeholder="Find or add an extension…" aria-label="Find or add an extension">
+      <div id="types-list"></div>
+      <div class="dialog-actions"><button id="types-reset">Reset all</button><button id="types-close" class="primary">Close</button></div>
+    </div>
+  </div>
   <div id="switcher-overlay" class="overlay" role="dialog" aria-modal="true" aria-label="Quick switcher">
     <div id="switcher">
       <input id="switcher-input" placeholder="Open note by title or alias…" aria-label="Quick switcher">
@@ -877,30 +1028,8 @@
   <div id="result-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="result-title">
     <div id="result-box">
       <div id="result-head"><span id="result-title"></span><button id="result-insert" style="display:none">Insert into note</button><button id="result-copy">Copy</button><button id="result-close">Close</button></div>
-      <div id="result-tabs" role="tablist"></div>
-      <div id="result-body"></div>
-    </div>
-  </div>
-  <div id="binary-overlay" class="overlay" role="dialog" aria-modal="true" aria-label="Binary file format">
-    <div class="dialog-box" style="width: 500px;">
-      <h3 style="margin: 0 0 16px; font-size: 16px; color: var(--fg);">How would you like to view this binary file?</h3>
-      <div style="display: flex; flex-direction: column; gap: 10px;">
-        <button id="binary-hex" style="padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--hover); color: var(--fg); cursor: pointer; text-align: left; font-weight: 500;">
-          <div style="font-size: 14px;">🔢 Hexadecimal (Hex Dump)</div>
-          <div style="font-size: 12px; color: var(--muted); margin-top: 4px;">Show as offset + hex bytes + ASCII representation</div>
-        </button>
-        <button id="binary-text" style="padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--hover); color: var(--fg); cursor: pointer; text-align: left; font-weight: 500;">
-          <div style="font-size: 14px;">📝 Raw Text</div>
-          <div style="font-size: 12px; color: var(--muted); margin-top: 4px;">Attempt to decode as UTF-8 text (lossy conversion)</div>
-        </button>
-        <button id="binary-base64" style="padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--hover); color: var(--fg); cursor: pointer; text-align: left; font-weight: 500;">
-          <div style="font-size: 14px;">🔐 Base64</div>
-          <div style="font-size: 12px; color: var(--muted); margin-top: 4px;">Encode as Base64 string</div>
-        </button>
-      </div>
-      <div style="margin-top: 16px; text-align: right;">
-        <button id="binary-cancel" style="padding: 8px 16px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer;">Cancel</button>
-      </div>
+      <div class="section-tabs" id="result-tabs" role="tablist"></div>
+      <div class="section-body" id="result-body"></div>
     </div>
   </div>
   <div id="settings-overlay" class="overlay" role="dialog" aria-modal="true" aria-label="Settings">
@@ -1086,6 +1215,7 @@
           <button id="graph-global" class="graph-mode-btn">Global</button>
           <button id="graph-current" class="graph-mode-btn">Current</button>
           <button id="graph-word" class="graph-mode-btn">Word</button>
+          <button id="graph-text" class="graph-mode-btn" title="Files, words, characters and tokens of the whole vault">Text analysis</button>
         </div>
         <span id="graph-status" role="status"></span>
         <div id="graph-zoom-controls">
@@ -1106,6 +1236,7 @@
         </div>
       </div>
       <canvas id="graph-canvas"></canvas>
+      <div id="graph-text-panel"><div id="graph-text-tabs" class="section-tabs" role="tablist"></div><div id="graph-text-body" class="section-body"></div></div>
     </div>
   </div>
   <div id="lightbox" role="dialog" aria-label="Image preview">
@@ -1147,6 +1278,7 @@
       <button data-act="cancel">Cancel (Esc)</button>
     </div>
   </div>
+<script src="js/documents.js"></script>
 <script>
 const invoke = window.__TAURI__.core.invoke;
 const listen = window.__TAURI__.event.listen;
@@ -1247,11 +1379,19 @@ function closeLightbox() {
 // ---- Shortcut cheat sheet ----
 const SHORTCUTS = [
   ['General', [['Cmd/Ctrl+K', 'Command palette'], ['Cmd/Ctrl+O / Cmd/Ctrl+P', 'Quick switcher'],
-    ['Cmd/Ctrl+,', 'Settings'], ['?', 'This cheat sheet'], ['Esc', 'Close overlay']]],
-  ['View', [['Cmd/Ctrl+E', 'Toggle live editing'], ['Cmd/Ctrl+Shift+E', 'Toggle split source'],
+    ['Cmd/Ctrl+,', 'Settings'], ['Cmd/Ctrl+Shift+Y', 'File types'], ['Cmd/Ctrl+Q', 'Exit'], ['? / F1', 'This cheat sheet'], ['Esc', 'Close overlay']]],
+  ['View', [['Cmd/Ctrl+Shift+B', 'Show or hide the left bar'], ['Alt+Shift+Right / Left', 'Wider / narrower left bar'], ['Cmd/Ctrl+Shift+G', 'Graph'],
+    ['Cmd/Ctrl+Shift+R', 'Reading view'], ['F11 / Cmd/Ctrl+Shift+Z', 'Zen mode'], ['Cmd/Ctrl+E', 'Toggle live editing'], ['Cmd/Ctrl+Shift+E', 'Toggle split source'],
     ['Cmd/Ctrl+=', 'Larger text'], ['Cmd/Ctrl+-', 'Smaller text'], ['Cmd/Ctrl+0', 'Reset text size']]],
-  ['Notes', [['Cmd/Ctrl+D', 'Daily note'], ['Cmd/Ctrl+S', 'Save (editor)'], ['Cmd/Ctrl+W', 'Close tab'],
-    ['Cmd/Ctrl+Shift+Z', 'Zen mode (toggle sidebar)'], ['Cmd/Ctrl+1-9', 'Jump to tab N']]],
+  ['Files', [['Cmd/Ctrl+Shift+O', 'Open folder'], ['Cmd/Ctrl+Alt+O', 'Open file'], ['Cmd/Ctrl+N', 'New note'],
+    ['Cmd/Ctrl+Alt+N', 'New rich text document'], ['Cmd/Ctrl+Shift+N', 'New web page'], ['Cmd/Ctrl+D', 'Daily note'],
+    ['Cmd/Ctrl+S', 'Save'], ['Cmd/Ctrl+Shift+S', 'Duplicate file'], ['Cmd/Ctrl+Shift+H', 'Export HTML'],
+    ['Cmd/Ctrl+Shift+D', 'Export DOCX'], ['Cmd/Ctrl+Shift+F', 'Export RTF'], ['Cmd/Ctrl+P (menu)', 'Print']]],
+  ['Tabs', [['Ctrl+Tab / Ctrl+PageDown', 'Next tab'], ['Ctrl+Shift+Tab / Ctrl+PageUp', 'Previous tab'],
+    ['Cmd/Ctrl+1-9', 'Jump to tab N'], ['Cmd/Ctrl+Shift+A', 'Search open tabs'],
+    ['Cmd/Ctrl+Shift+L', 'Full width for this tab'], ['Cmd/Ctrl+W', 'Close tab'], ['Cmd/Ctrl+Alt+W', 'Close other tabs'],
+    ['Cmd/Ctrl+Alt+R', 'Close tabs to the right'], ['Cmd/Ctrl+Shift+W', 'Close all tabs'],
+    ['Cmd/Ctrl+Shift+T', 'Reopen closed tab'], ['Cmd/Ctrl+Alt+C', 'Copy path of tab']]],
   ['Editing', [['Cmd/Ctrl+B', 'Bold'], ['Cmd/Ctrl+I', 'Italic'], ['Cmd/Ctrl+Shift+X', 'Strikethrough'],
     ['Cmd/Ctrl+Shift+K', 'Insert link']]],
 ];
@@ -1283,6 +1423,7 @@ const scrollBox = document.getElementById('scroll');
 const contentBox = document.getElementById('content');
 let currentFile = null;
 let currentFolder = null;
+let currentPreferences = null; // of the open vault
 
 // ---- Reading progress ----
 const readProgress = document.getElementById('read-progress');
@@ -1301,6 +1442,7 @@ const toastStack = document.createElement('div');
 toastStack.id = 'toast-stack';
 toastStack.setAttribute('aria-live', 'polite');
 document.body.appendChild(toastStack);
+const MOD = /Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
 function toast(msg, kind = 'info', ms = 3500) {
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
@@ -1339,7 +1481,7 @@ function trapFocus(overlay) {
   const first = overlay.querySelector(FOCUSABLE);
   if (first && !overlay.contains(document.activeElement)) first.focus();
   overlay.addEventListener('keydown', (e) => {
-    if (e.key !== 'Tab') return;
+    if (e.code !== 'Tab') return;
     const items = [...overlay.querySelectorAll(FOCUSABLE)].filter(el => el.offsetParent !== null);
     if (!items.length) return;
     const first = items[0], last = items[items.length - 1];
@@ -1467,6 +1609,8 @@ function buildToc(container = contentBox) {
 // ---- File tree ----
 // Notes highlighted from the word graph; kept so tree refreshes preserve them.
 let highlightedNotes = new Set();
+const openDirs = new Set(); // expanded folders, kept when the tree is rebuilt
+let shownTree = ''; // the listing in the sidebar, as JSON
 function renderTree(nodes, parentEl) {
   const ul = document.createElement('ul');
   ul.className = 'tree' + (parentEl.id === 'tree-box' ? ' root' : '');
@@ -1477,8 +1621,13 @@ function renderTree(nodes, parentEl) {
     div.textContent = n.name;
     div.title = n.path;
     if (n.is_dir) {
-      li.className = 'collapsed';
-      div.onclick = () => { li.classList.toggle('collapsed'); div.classList.toggle('open'); };
+      const open = openDirs.has(n.path);
+      li.classList.toggle('collapsed', !open);
+      div.classList.toggle('open', open);
+      div.onclick = () => {
+        li.classList.toggle('collapsed');
+        if (div.classList.toggle('open')) openDirs.add(n.path); else openDirs.delete(n.path);
+      };
     } else {
       div.onclick = (e) => {
         document.querySelectorAll('.node.selected').forEach(el => el.classList.remove('selected'));
@@ -1494,23 +1643,34 @@ function renderTree(nodes, parentEl) {
   parentEl.appendChild(ul);
 }
 
+function showTree(nodes) {
+  shownTree = JSON.stringify(nodes);
+  const box = document.getElementById('tree-box'), sidebar = document.getElementById('sidebar');
+  const scroll = sidebar.scrollTop, selected = box.querySelector('.node.selected')?.title;
+  box.innerHTML = '<div class="section-title">Files</div>';
+  renderTree(nodes, box);
+  if (selected) [...box.querySelectorAll('.node')].find(n => n.title === selected)?.classList.add('selected');
+  sidebar.scrollTop = scroll;
+}
+
 async function openFolder(root) {
   clearError();
+  if (!(await flushEdits())) return;
   try {
     const nodes = await invoke('list_tree', { root });
-    const box = document.getElementById('tree-box');
-    box.innerHTML = '<div class="section-title">Files</div>';
-    renderTree(nodes, box);
+    showTree(nodes);
     currentFolder = root;
     addRecent(root, 'dir');
     invoke('watch_tree', { root }).catch(() => {});
     window._tagCache = null;
-    const vaults = JSON.parse(localStorage.getItem('vaults') || '[]').filter(v => v !== root);
+    const vaults = getVaults().filter(v => v !== root);
     vaults.unshift(root);
-    localStorage.setItem('vaults', JSON.stringify(vaults.slice(0, 10)));
+    localStorage.setItem('vaults', JSON.stringify(vaults.slice(0, 20)));
+    renderVaultList();
     localStorage.setItem('lastVault', root);
     renderPins();
-    loadTabs();
+    currentPreferences = await invoke('get_preferences', { vaultRoot: root }).catch(() => null);
+    await loadTabs();
     await renderRecycleBin();
   } catch (e) { showError(String(e)); }
 }
@@ -1647,149 +1807,482 @@ function formatDeleteTime(timestamp) {
   return (date.getMonth() + 1) + '/' + date.getDate();
 }
 
-// Show binary file format selection dialog and return chosen format
-function showBinaryFormatDialog(filePath) {
-  return new Promise((resolve) => {
-    const overlay = document.getElementById('binary-overlay');
-    const filename = filePath.split('/').pop();
+// ---- Opening documents ----
+// Kind of the open document as reported by open_file, and whether its source
+// can be edited.
+let docKind = 'markdown', docEditable = false;
+let opening = 0; // opens in progress
+let openSeq = 0; // bumped per open/close, so a slow earlier open cannot win
+const EMPTY_DOC = contentBox.innerHTML;
 
-    const handleChoice = (format) => {
-      overlay.classList.remove('show');
-      resolve(format);
-    };
-
-    document.getElementById('binary-hex').onclick = () => handleChoice('hex');
-    document.getElementById('binary-text').onclick = () => handleChoice('text');
-    document.getElementById('binary-base64').onclick = () => handleChoice('base64');
-    document.getElementById('binary-cancel').onclick = () => {
-      overlay.classList.remove('show');
-      resolve(null);
-    };
-
-    overlay.classList.add('show');
-  });
+// Save pending edits before the editors get another document or mode. Returns
+// false when saving failed; doing the same again then discards the edits.
+let discardNext = null;
+async function flushEdits() {
+  clearTimeout(saveTimer);
+  clearTimeout(liveSaveTimer);
+  if (viewMode === 'split' || viewMode === 'rich') await saveNow(true);
+  if (viewMode === 'live') { await commitActiveBlock(false); clearTimeout(liveSaveTimer); await saveLive(); }
+  if (conflict) {
+    if (viewMode === 'live') await renderLiveDoc();
+    toast('This file changed on disk: choose which version to keep first.', 'error', 5000);
+    return false;
+  }
+  if (!dirty && !liveDirty) { discardNext = null; return true; }
+  if (discardNext === currentFile) {
+    await backupText(currentFile, viewMode === 'live' ? liveDoc : currentEditText()).catch(() => {});
+    dirty = liveDirty = false;
+    discardNext = null;
+    return true;
+  }
+  discardNext = currentFile;
+  showError(errBox.textContent + ' — your edits are still in the editor. Repeat the action to discard them.');
+  return false;
 }
 
-async function openFile(path, remember = true, preserveScroll = false, binaryFormat = null) {
+// Resolves to true once `path` is shown.
+async function openFile(path, remember = true, preserveScroll = false) {
+  const behavior = behaviorFor(path);
+  if (behavior === 'external') {
+    invoke('open_external', { path }).catch(e => showError(String(e)));
+    return false;
+  }
+  const seq = ++openSeq;
+  opening++;
   clearError();
-  // Preserve position across live reloads (ratio survives content growth).
-  const ratio = preserveScroll && scrollBox.scrollHeight > 0
-    ? scrollBox.scrollTop / scrollBox.scrollHeight : 0;
   try {
-    let r = await invoke('open_file', { path, vaultRoot: currentFolder });
-
-    // For actual binary files (0 words, 0 chars, and unknown extension), offer format selection
-    // Skip this for known file types (images, code, markdown, etc.)
-    if (r.words === 0 && r.chars === 0 && !binaryFormat) {
-      const ext = path.split('.').pop().toLowerCase();
-      const imageExts = ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'avif', 'tiff', 'tif'];
-      const isImage = imageExts.includes(ext);
-      const isKnownCode = /\.(js|ts|jsx|tsx|html|css|py|rs|go|java|rb|php|sh|json|yaml|yml|toml|xml|dockerfile)$/i.test(path);
-
-      if (!isImage && !isKnownCode) {
-        // Show binary format selection dialog
-        const choice = await showBinaryFormatDialog(path);
-        if (choice) {
-          r = await invoke('view_binary', { path, format: choice });
-        } else {
-          return; // User cancelled
-        }
-      }
+    const r = await invoke('open_file', { path, vaultRoot: currentFolder, openAs: behavior });
+    // Flushed after loading, so edits made meanwhile are saved too.
+    if (seq !== openSeq || !(await flushEdits()) || seq !== openSeq) return false;
+    const sameFile = path === currentFile;
+    if (sameFile && preserveScroll && viewMode === 'read') {
+      // Content may have grown: keep the relative position.
+      const ratio = scrollBox.scrollHeight > 0 ? scrollBox.scrollTop / scrollBox.scrollHeight : 0;
+      requestAnimationFrame(() => { scrollBox.scrollTop = ratio * scrollBox.scrollHeight; });
     }
-
+    if (!sameFile) { rememberScroll(); conflictBar.hidden = true; }
+    currentFile = path;
+    docStamp = r.stamp;
+    docKind = r.kind;
+    docEditable = r.editable;
     contentBox.innerHTML = r.html;
+    if (r.kind === 'hex') await showBinary(path, r);
     postRender(contentBox);
     document.title = r.title + ' — toMarkdown Viewer';
-    scrollBox.scrollTop = preserveScroll ? ratio * scrollBox.scrollHeight : 0;
-    document.getElementById('stats').textContent =
-      `${r.words.toLocaleString()} words · ${r.chars.toLocaleString()} chars · ~${Math.ceil(r.chars / 4).toLocaleString()} tokens (est.) · ~${r.read_minutes} min read`;
+    document.getElementById('stats').textContent = ['image', 'hex', ...VIEWER_KINDS].includes(r.kind) && r.kind !== 'html' ? formatFileSize(r.size)
+      : `${r.words.toLocaleString()} words · ${r.chars.toLocaleString()} chars · ~${Math.ceil(r.chars / 4).toLocaleString()} tokens (est.) · ~${r.read_minutes} min read`
+        + (r.editable ? '' : ' · read-only');
     buildToc();
-    currentFile = path;
     if (remember) addRecent(path, 'file');
     invoke('watch_file', { path }).catch(() => {});
     renderNotePanel(path);
     syncTabs(path);
-    if (/\.(md|markdown)$/.test(path) && currentFolder) {
-      if (viewMode === 'live') {
-        liveDoc = await invoke('read_source', { path });
-        liveDirty = false;
-        renderLiveDoc(false);
-      } else if (viewMode === 'read' && liveDefaultOn() && Date.now() - (window._noAutoLive || 0) > 600) {
-        setViewMode('live');
-      }
-    } else if (viewMode === 'live') {
-      // Non-markdown target: fall back to the reading view.
-      window._noAutoLive = Date.now();
-      setViewMode('read');
-    }
-  } catch (e) { showError(String(e)); }
+    const before = viewMode, keepScroll = activeScroller().scrollTop;
+    let mode = viewMode;
+    if (mode === 'live' && docKind !== 'markdown') mode = 'read';
+    if (mode === 'rich' && !RICH_KINDS.includes(docKind)) mode = 'read';
+    if (mode === 'split' && docKind === 'rtf') mode = 'rich';
+    if (mode !== 'read' && !docEditable) mode = 'read';
+    if (mode === 'read' && !sameFile && docKind === 'markdown' && docEditable && currentFolder && liveDefaultOn()) mode = 'live';
+    await applyMode(mode);
+    if (viewMode === 'read' && VIEWER_KINDS.includes(docKind)) openViewer(docKind, path);
+    if (!sameFile) restoreScroll();
+    else if (viewMode === before && viewMode !== 'read') activeScroller().scrollTop = keepScroll;
+    return true;
+  } catch (e) {
+    if (seq === openSeq) showError(String(e));
+    return false;
+  } finally { opening--; }
 }
 
-// ---- Note tabs ----
-let tabs = [], activeTab = -1;
+// Show the empty state (last tab closed, or the open file was deleted).
+function clearDocument() {
+  openSeq++;
+  currentFile = null;
+  docKind = 'markdown';
+  docEditable = false;
+  dirty = liveDirty = false;
+  endConflict();
+  contentBox.innerHTML = EMPTY_DOC;
+  syncImageMode();
+  document.title = 'toMarkdown Viewer';
+  document.getElementById('stats').textContent = '';
+  document.getElementById('note-panel').innerHTML = '';
+  buildToc();
+  applyMode('read');
+  renderTabs();
+}
+
+// Binary files: actions, plus the raw bytes unless the file is a document.
+async function showBinary(path, r) {
+  const convertible = await invoke('is_convertible', { path }).catch(() => false);
+  const box = document.createElement('div');
+  box.className = 'binary-view';
+  box.innerHTML = `<p><strong>${escapeHtml(r.title)}</strong> is a binary file (${formatFileSize(r.size)}).</p>
+    <div class="binary-actions">
+      <button data-act="open">Open in default app</button>
+      ${convertible ? '<button data-act="convert">Convert to Markdown</button>' : ''}
+      <button data-format="hex">Hex</button><button data-format="text">Text</button><button data-format="base64">Base64</button>
+    </div><div class="binary-dump"></div>`;
+  const show = async (format) => {
+    try {
+      const dump = await invoke('view_binary', { path, format });
+      box.querySelector('.binary-dump').innerHTML = dump.html;
+      box.querySelectorAll('[data-format]').forEach(b => b.classList.toggle('active', b.dataset.format === format));
+    } catch (e) { showError(String(e)); }
+  };
+  box.addEventListener('click', (e) => {
+    const { act, format } = e.target.dataset;
+    if (format) show(format);
+    if (act === 'open') invoke('open_external', { path }).catch(err => showError(String(err)));
+    if (act === 'convert') convertFile(path, e.target);
+  });
+  contentBox.replaceChildren(box);
+  if (!convertible) await show('hex');
+}
+
+// ---- Tabs ----
+// One tab per file: { path, wide, scroll }. The active tab is always the one
+// showing `currentFile`.
+let tabs = [], closedTabs = [];
+const tabStrip = document.getElementById('tabstrip');
+const tabsMenu = document.getElementById('tabs-menu');
+const tabsMenuFilter = document.getElementById('tabs-menu-filter');
+const activeTabIndex = () => tabs.findIndex(t => t.path === currentFile);
+const activeScroller = () => viewMode === 'live' ? liveWrap : viewMode === 'split' ? editor
+  : viewMode === 'rich' ? rich?.frame?.contentDocument?.scrollingElement || richWrap : scrollBox;
+
 function tabsKey() { return 'tabs:' + (currentFolder || ''); }
 function saveTabs() {
-  if (currentFolder) localStorage.setItem(tabsKey(), JSON.stringify({ tabs, active: activeTab }));
+  if (!currentFolder) return;
+  localStorage.setItem(tabsKey(), JSON.stringify({
+    tabs: tabs.map(({ path, wide }) => ({ path, wide })), active: activeTabIndex(),
+  }));
 }
-function loadTabs() {
+async function loadTabs() {
+  let active = -1;
+  tabs = [];
+  closedTabs = [];
   try {
     const st = JSON.parse(localStorage.getItem(tabsKey()) || 'null');
-    tabs = (st?.tabs || []).filter(p => typeof p === 'string');
-    activeTab = Math.min(st?.active ?? -1, tabs.length - 1);
-  } catch { tabs = []; activeTab = -1; }
+    if (currentPreferences?.auto_restore_tabs !== false) {
+      // Older versions stored plain paths, possibly repeated.
+      const seen = new Set();
+      const all = (st?.tabs || []).map(t => typeof t === 'string' ? { path: t, wide: false } : t).filter(t => t?.path);
+      const activePath = all[st?.active]?.path;
+      tabs = all.filter(t => !seen.has(t.path) && seen.add(t.path));
+      active = tabs.findIndex(t => t.path === activePath);
+    }
+  } catch {}
   renderTabs();
-  if (activeTab >= 0) openFile(tabs[activeTab], false);
+  if (active < 0 || !(await openFile(tabs[active].path, false))) {
+    if (activeTabIndex() < 0 && currentFile) { const err = errBox.style.display === 'block' && errBox.textContent; clearDocument(); if (err) showError(err); }
+  }
+}
+function rememberScroll() {
+  const tab = tabs[activeTabIndex()];
+  if (tab) tab.scroll = activeScroller().scrollTop;
+}
+function restoreScroll() {
+  activeScroller().scrollTop = tabs[activeTabIndex()]?.scroll || 0;
 }
 function syncTabs(path) {
-  if (activeTab >= 0 && tabs[activeTab] === path) { renderTabs(); return; }
-  const existing = tabs.indexOf(path);
-  if (existing >= 0) {
-    // File already open in a tab, switch to it
-    activeTab = existing;
-  } else {
-    // File not open, add it as a new tab
-    tabs.push(path);
-    activeTab = tabs.length - 1;
+  if (!tabs.some(t => t.path === path)) {
+    const tab = { path, wide: false };
+    // "Single" tab preference: opening a file reuses the tab shown before it.
+    const reuse = currentPreferences?.tab_mode === 'Single' ? tabs.findIndex(t => t.path === shownTab) : -1;
+    if (reuse >= 0) tabs[reuse] = tab;
+    else tabs.push(tab);
   }
   renderTabs();
   saveTabs();
 }
-function openInNewTab(path) {
-  tabs.push(path);
-  activeTab = tabs.length - 1;
-  renderTabs();
-  openFile(path);
+async function openInNewTab(path) {
+  // Listed up front, so it is kept apart even with the "Single" preference.
+  if (!tabs.some(t => t.path === path)) tabs.push({ path, wide: false });
+  if (!(await openFile(path))) { tabs = tabs.filter(t => t.path !== path || path === currentFile); renderTabs(); }
 }
-function closeTab(i) {
-  tabs.splice(i, 1);
-  if (activeTab >= tabs.length) activeTab = tabs.length - 1;
-  else if (i < activeTab) activeTab--;
+async function closeTabs(paths) {
+  const gone = new Set(paths), at = activeTabIndex();
+  const closesActive = gone.has(currentFile);
+  if (closesActive && !(await flushEdits())) return;
+  const keep = (t) => !gone.has(t.path);
+  const next = tabs.slice(at + 1).find(keep) || tabs.slice(0, Math.max(at, 0)).reverse().find(keep);
+  closedTabs.push(...tabs.filter(t => gone.has(t.path)));
+  closedTabs = closedTabs.slice(-20);
+  if (closesActive) rememberScroll();
+  tabs = tabs.filter(keep);
+  if (closesActive) {
+    const closed = currentFile;
+    if (!next || !(await openFile(next.path, false))) {
+      if (currentFile === closed) clearDocument();
+    }
+  }
   renderTabs();
   saveTabs();
-  if (activeTab >= 0) openFile(tabs[activeTab], false);
 }
+const closeAllTabs = () => closeTabs(tabs.map(t => t.path));
+const closeOtherTabs = (path) => closeTabs(tabs.map(t => t.path).filter(p => p !== path));
+const closeTabsRight = (path) => closeTabs(tabs.slice(tabs.findIndex(t => t.path === path) + 1).map(t => t.path));
+const copyTabPath = (path) => navigator.clipboard.writeText(path).then(() => flashLive('path copied'), e => showError(String(e)));
+async function reopenTab() {
+  const tab = closedTabs.pop();
+  if (!tab) { toast('No recently closed tabs'); return; }
+  if (!tabs.some(t => t.path === tab.path)) tabs.push(tab);
+  if (!(await openFile(tab.path))) { tabs = tabs.filter(t => t !== tab); renderTabs(); }
+}
+function stepTab(delta) {
+  if (!tabs.length) return;
+  const i = activeTabIndex();
+  openFile(tabs[i < 0 ? 0 : (i + delta + tabs.length) % tabs.length].path, false);
+}
+function renameInTabs(from, to) {
+  const tab = tabs.find(t => t.path === from);
+  if (tab && !tabs.some(t => t.path === to)) tab.path = to;
+}
+// Per-tab full width; the default is the centered reading column.
+function toggleWide(path = currentFile) {
+  const tab = tabs.find(t => t.path === path);
+  if (!tab) return;
+  tab.wide = !tab.wide;
+  renderTabs();
+  saveTabs();
+}
+
+// Same-named files (README.md) are told apart by their folder.
+function tabLabels() {
+  const count = {};
+  for (const t of tabs) { const n = t.path.split('/').pop(); count[n] = (count[n] || 0) + 1; }
+  return tabs.map(t => {
+    const parts = t.path.split('/'), name = parts.pop();
+    return { name, dir: count[name] > 1 ? parts.pop() || '/' : '' };
+  });
+}
+let shownTab = null; // tab last scrolled into view
 function renderTabs() {
-  const bar = document.getElementById('tabbar');
-  bar.innerHTML = '';
-  if (tabs.length < 2 && activeTab <= 0 && tabs.length === 0) return;
-  tabs.forEach((p, i) => {
+  const active = activeTabIndex(), labels = tabLabels();
+  document.getElementById('tabbar').hidden = !tabs.length;
+  document.body.classList.toggle('wide', !!tabs[active]?.wide);
+  const wideButton = (wide) => {
+    const b = document.createElement('button');
+    b.className = 'wide-toggle' + (wide ? ' on' : '');
+    b.textContent = '↔';
+    b.title = wide ? 'Back to reading width (Ctrl+Shift+L)' : 'Use full width for this tab (Ctrl+Shift+L)';
+    b.setAttribute('aria-label', 'Full width');
+    b.setAttribute('aria-pressed', String(!!wide));
+    return b;
+  };
+  const scrollLeft = tabStrip.scrollLeft;
+  tabStrip.replaceChildren(...tabs.map((tab, i) => {
     const div = document.createElement('div');
-    div.className = 'tab' + (i === activeTab ? ' active' : '');
+    div.className = 'tab' + (i === active ? ' active' : '');
+    div.dataset.path = tab.path;
+    div.setAttribute('role', 'tab');
+    div.setAttribute('aria-selected', String(i === active));
+    div.title = tab.path;
     const t = document.createElement('span');
     t.className = 't';
-    t.textContent = p.split('/').pop();
-    t.title = p;
+    t.textContent = labels[i].name;
+    if (labels[i].dir) {
+      const dir = document.createElement('span');
+      dir.className = 'dir';
+      dir.textContent = ' ' + labels[i].dir;
+      t.append(dir);
+    }
     const x = document.createElement('button');
     x.className = 'close';
     x.textContent = '×';
-    x.title = 'Close tab';
-    x.onclick = (e) => { e.stopPropagation(); closeTab(i); };
-    div.append(t, x);
-    div.onclick = () => { activeTab = i; renderTabs(); saveTabs(); openFile(tabs[i], false); };
-    div.onauxclick = (e) => { if (e.button === 1) closeTab(i); };
-    bar.appendChild(div);
-  });
+    x.title = 'Close tab (Ctrl+W)';
+    div.append(t, wideButton(tab.wide), x);
+    return div;
+  }));
+  tabStrip.scrollLeft = scrollLeft;
+  if (shownTab !== currentFile) {
+    shownTab = currentFile;
+    tabStrip.children[active]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  document.getElementById('tabs-all').textContent = `${tabs.length} ▾`;
+  const zenWide = document.getElementById('zen-wide');
+  zenWide.classList.toggle('on', !!tabs[active]?.wide);
+  updateTabArrows();
+  if (!tabsMenu.hidden) renderTabsMenu();
 }
+function updateTabArrows() {
+  const max = tabStrip.scrollWidth - tabStrip.clientWidth;
+  const left = document.getElementById('tabs-left'), right = document.getElementById('tabs-right');
+  left.hidden = right.hidden = max <= 1 && tabStrip.scrollLeft <= 0;
+  left.disabled = tabStrip.scrollLeft <= 0;
+  right.disabled = tabStrip.scrollLeft >= max - 1;
+}
+tabStrip.addEventListener('scroll', updateTabArrows, { passive: true });
+new ResizeObserver(updateTabArrows).observe(document.getElementById('tabbar'));
+tabStrip.addEventListener('wheel', (e) => {
+  if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return; // already horizontal
+  e.preventDefault();
+  tabStrip.scrollLeft += e.deltaY;
+}, { passive: false });
+for (const [id, dir] of [['tabs-left', -1], ['tabs-right', 1]]) {
+  document.getElementById(id).onclick = () => tabStrip.scrollBy({ left: dir * tabStrip.clientWidth * 0.8, behavior: 'smooth' });
+}
+
+tabStrip.addEventListener('click', (e) => {
+  const path = e.target.closest('.tab')?.dataset.path;
+  if (!path) return;
+  if (e.target.closest('.close')) closeTabs([path]);
+  else if (e.target.closest('.wide-toggle')) toggleWide(path);
+  else if (path !== currentFile) openFile(path, false);
+});
+tabStrip.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); stepTab(e.key === 'ArrowLeft' ? -1 : 1); }
+});
+tabStrip.addEventListener('auxclick', (e) => {
+  const path = e.target.closest('.tab')?.dataset.path;
+  if (e.button === 1 && path) { e.preventDefault(); closeTabs([path]); }
+});
+tabStrip.addEventListener('contextmenu', (e) => {
+  const path = e.target.closest('.tab')?.dataset.path;
+  if (!path) return;
+  e.preventDefault();
+  const i = tabs.findIndex(t => t.path === path);
+  showCtx(e.clientX, e.clientY, [
+    { label: tabs[i].wide ? 'Reading width' : 'Full width', key: `${MOD}+Shift+L`, run: () => toggleWide(path) },
+    { label: 'Next tab', key: 'Ctrl+Tab', run: () => stepTab(1) },
+    { label: 'Previous tab', key: 'Ctrl+Shift+Tab', run: () => stepTab(-1) },
+    { label: 'Search open tabs', key: `${MOD}+Shift+A`, run: () => toggleTabsMenu(true) },
+    { label: 'Copy path', key: `${MOD}+Alt+C`, run: () => copyTabPath(path) },
+    { label: 'Duplicate file', key: `${MOD}+Shift+S`, run: () => duplicateFile(path) },
+    { label: 'Close', key: `${MOD}+W`, run: () => closeTabs([path]) },
+    { label: 'Close others', key: `${MOD}+Alt+W`, run: () => closeOtherTabs(path) },
+    { label: 'Close to the right', key: `${MOD}+Alt+R`, run: () => closeTabsRight(path) },
+    { label: 'Close all', key: `${MOD}+Shift+W`, run: () => closeAllTabs() },
+    ...(closedTabs.length ? [{ label: 'Reopen closed tab', key: `${MOD}+Shift+T`, run: reopenTab }] : []),
+  ]);
+});
+
+// Drag a tab to reorder it. Pointer events: the native file-drop handler
+// takes over HTML5 drag and drop.
+tabStrip.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.tab');
+  if (!el || e.button !== 0 || e.target.closest('button')) return;
+  const startX = e.clientX;
+  let dragging = false;
+  const move = (ev) => {
+    if (!dragging && Math.abs(ev.clientX - startX) < 6) return;
+    dragging = true;
+    el.classList.add('dragging');
+    const over = [...tabStrip.children].find(o => {
+      const r = o.getBoundingClientRect();
+      return o !== el && ev.clientX >= r.left && ev.clientX < r.right;
+    });
+    if (!over) return;
+    const r = over.getBoundingClientRect(), after = ev.clientX > r.left + r.width / 2;
+    tabStrip.insertBefore(el, after ? over.nextSibling : over);
+  };
+  const up = () => {
+    document.removeEventListener('pointermove', move);
+    document.removeEventListener('pointerup', up);
+    document.removeEventListener('pointercancel', up);
+    if (!dragging) return;
+    // The click that ends a drag must not open the tab.
+    tabStrip.addEventListener('click', (ev) => ev.stopImmediatePropagation(), { capture: true, once: true });
+    const order = [...tabStrip.children].map(c => c.dataset.path);
+    tabs.sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path));
+    saveTabs();
+    setTimeout(renderTabs);
+  };
+  document.addEventListener('pointermove', move);
+  document.addEventListener('pointerup', up);
+  document.addEventListener('pointercancel', up);
+});
+
+// Searchable list of all open tabs.
+let tabsMenuSel = 0;
+function tabsMenuItems() {
+  const q = tabsMenuFilter.value.trim().toLowerCase();
+  return tabs.filter(t => t.path.slice((currentFolder || '').length).toLowerCase().includes(q));
+}
+function renderTabsMenu() {
+  const items = tabsMenuItems();
+  tabsMenuSel = Math.max(0, Math.min(tabsMenuSel, items.length - 1));
+  const list = document.getElementById('tabs-menu-list');
+  list.replaceChildren(...items.map((tab, i) => {
+    const parts = tab.path.split('/'), name = parts.pop();
+    const dir = tab.path.startsWith(currentFolder + '/') ? parts.join('/').slice(currentFolder.length + 1) : parts.join('/');
+    const row = document.createElement('div');
+    row.className = 'tabs-menu-row' + (i === tabsMenuSel ? ' sel' : '') + (tab.path === currentFile ? ' current' : '');
+    row.dataset.path = tab.path;
+    row.title = tab.path;
+    row.innerHTML = `<span class="t">${escapeHtml(name)} <span class="dir">${escapeHtml(dir)}</span></span><button class="close" title="Close tab">×</button>`;
+    return row;
+  }));
+  if (!items.length) list.innerHTML = '<div class="empty-state">No matching tabs</div>';
+  list.children[tabsMenuSel]?.scrollIntoView({ block: 'nearest' });
+}
+function toggleTabsMenu(open = tabsMenu.hidden) {
+  if (open && !tabs.length) return;
+  tabsMenu.hidden = !open;
+  if (!open) return;
+  tabsMenuFilter.value = '';
+  tabsMenuSel = activeTabIndex();
+  renderTabsMenu();
+  tabsMenuFilter.focus();
+}
+document.getElementById('tabs-all').onclick = (e) => { e.stopPropagation(); toggleTabsMenu(); };
+tabsMenuFilter.addEventListener('input', () => { tabsMenuSel = 0; renderTabsMenu(); });
+tabsMenu.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.stopPropagation(); toggleTabsMenu(false); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    tabsMenuSel += e.key === 'ArrowDown' ? 1 : -1;
+    renderTabsMenu();
+  } else if (e.key === 'Enter') {
+    const tab = tabsMenuItems()[tabsMenuSel];
+    if (tab) { toggleTabsMenu(false); openFile(tab.path, false); }
+  }
+});
+tabsMenu.addEventListener('click', (e) => {
+  e.stopPropagation(); // rows are re-rendered, which would look like an outside click
+  const path = e.target.closest('.tabs-menu-row')?.dataset.path;
+  if (!path) return;
+  if (e.target.closest('.close')) { closeTabs([path]).then(() => { if (!tabs.length) toggleTabsMenu(false); }); return; }
+  toggleTabsMenu(false);
+  openFile(path, false);
+});
+document.addEventListener('click', () => toggleTabsMenu(false));
+
+document.getElementById('tabs-zen').onclick = () => toggleZen();
+document.getElementById('zen-exit').onclick = () => toggleZen();
+document.getElementById('zen-wide').onclick = () => toggleWide();
+document.getElementById('zen-prev').onclick = () => stepTab(-1);
+document.getElementById('zen-next').onclick = () => stepTab(1);
+
+// Capture phase: these must work while an editor has the focus.
+document.addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  if (!mod) return;
+  let run = null;
+  if (e.altKey) {
+    // Letters by position: Alt can change the character that is typed.
+    if (activeTabIndex() < 0 || e.shiftKey) return;
+    if (e.code === 'KeyC') run = () => copyTabPath(currentFile);
+    else if (e.code === 'KeyW') run = () => closeOtherTabs(currentFile);
+    else if (e.code === 'KeyR') run = () => closeTabsRight(currentFile);
+  }
+  // `code`: on Linux, `key` is "Unidentified" for Shift+Tab.
+  else if (e.code === 'Tab') run = () => stepTab(e.shiftKey ? -1 : 1);
+  else if (e.key === 'PageDown' || e.key === 'PageUp') run = () => stepTab(e.key === 'PageUp' ? -1 : 1);
+  else if (key === 'w' && !e.shiftKey) run = () => { if (activeTabIndex() >= 0) closeTabs([currentFile]); };
+  else if (key === 'w') run = closeAllTabs;
+  else if (key === 'b' && e.shiftKey) run = () => toggleSidebar();
+  else if (key === 't' && e.shiftKey) run = reopenTab;
+  else if (key === 'l' && e.shiftKey) run = () => toggleWide();
+  else if (key === 'a' && e.shiftKey) run = () => toggleTabsMenu();
+  else if (/^[1-9]$/.test(e.key) && tabs[e.key - 1]) run = () => openFile(tabs[e.key - 1].path, false);
+  if (!run) return;
+  e.preventDefault();
+  e.stopPropagation();
+  run();
+}, true);
 
 // ---- Wikilink navigation (delegated click handler) ----
 contentBox.addEventListener('click', async (e) => {
@@ -1899,43 +2392,18 @@ async function renderNotePanel(path) {
 }
 
 // ---- Live reload ----
-let reloadTimer = null;
 function flashLive(msg) {
   const el = document.getElementById('live');
   el.textContent = msg;
   setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 2000);
 }
-listen('file-changed', () => {
-  if (!currentFile) return;
-  // Skip reloads caused by our own saves, and never clobber active editing.
-  if (editMode || Date.now() - lastSelfSave < 1500) return;
-  if (viewMode === 'live' && activeBlockEl) return;
-  clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(async () => {
-    if (viewMode === 'live') {
-      try {
-        liveDoc = await invoke('read_source', { path: currentFile });
-        liveDirty = false;
-        renderLiveDoc();
-      } catch {}
-    } else {
-      openFile(currentFile, false, true);
-    }
-    flashLive('reloaded ' + new Date().toLocaleTimeString());
-  }, 200);
-});
+listen('file-changed', (e) => { if (e.payload.includes(currentFile)) scheduleDiskCheck(); });
 let treeTimer = null;
-listen('tree-changed', () => {
-  if (!currentFolder) return;
+listen('tree-changed', (e) => {
+  if (e.payload.includes(currentFile)) scheduleDiskCheck();
+  if (vaultMetrics) vaultMetrics.stale = true;
   clearTimeout(treeTimer);
-  treeTimer = setTimeout(async () => {
-    try {
-      const nodes = await invoke('list_tree', { root: currentFolder });
-      const box = document.getElementById('tree-box');
-      box.innerHTML = '<div class="section-title">Files</div>';
-      renderTree(nodes, box);
-    } catch {}
-  }, 500);
+  treeTimer = setTimeout(refreshTree, 500);
 });
 
 // ---- Toolbar actions ----
@@ -2157,10 +2625,32 @@ async function showGraph(mode) {
 
 function closeGraph() {
   graphLoad++;
+  invoke('cancel_vault_metrics').catch(() => {});
   cancelAnimationFrame(graphAnim);
   clearTimeout(graphFullDraw);
   hideWordTooltip();
   graphOverlay.classList.remove('show');
+}
+
+// Last whole-vault analysis: { root, sections, time, stale }.
+let vaultMetrics = null;
+listen('vault-metrics-progress', (e) => {
+  if (graphIsOpen() && graphMode === 'text') graphStatus.textContent = `Analyzing ${e.payload[0].toLocaleString()} of ${e.payload[1].toLocaleString()} files…`;
+});
+async function loadVaultMetrics(root, stale) {
+  if (vaultMetrics?.root !== root) {
+    const tabsEl = document.getElementById('graph-text-tabs');
+    tabsEl.innerHTML = document.getElementById('graph-text-body').innerHTML = '';
+    graphStatus.textContent = 'Analyzing all files…';
+    vaultMetrics = null;
+    const sections = await invoke('vault_metrics', { root });
+    if (stale()) return;
+    vaultMetrics = { root, sections, time: new Date().toLocaleString(), stale: false };
+  }
+  await showSections(document.getElementById('graph-text-tabs'), document.getElementById('graph-text-body'), vaultMetrics.sections);
+  document.getElementById('graph-timestamp').textContent = `Last updated: ${vaultMetrics.time}`
+    + (vaultMetrics.stale ? ' · files changed since, use Refresh' : '');
+  graphStatus.textContent = root.split('/').pop();
 }
 
 async function loadGraph(mode) {
@@ -2169,12 +2659,18 @@ async function loadGraph(mode) {
   graphMode = mode;
   document.querySelectorAll('.graph-mode-btn').forEach(btn =>
     btn.classList.toggle('active', btn.id === 'graph-' + mode));
-  document.getElementById('graph-header').style.display = mode === 'word' ? 'flex' : 'none';
+  if (mode !== 'text') invoke('cancel_vault_metrics').catch(() => {}); // a new analysis cancels the old one itself
+  document.getElementById('graph-box').classList.toggle('text', mode === 'text');
+  document.getElementById('graph-header').style.display = mode === 'word' || mode === 'text' ? 'flex' : 'none';
+  document.getElementById('graph-title').textContent = mode === 'text' ? 'Text analysis of all files in the vault' : 'Word Relationships';
+  document.getElementById('graph-timestamp').textContent = '';
   hideWordTooltip();
   setGraph(root, [], []);
   graphStatus.textContent = 'Loading…';
   try {
-    if (mode === 'word') {
+    if (mode === 'text') {
+      await loadVaultMetrics(root, stale);
+    } else if (mode === 'word') {
       let data = await invoke('word_graph_data', { root });
       if (stale()) return;
       if (!data.last_updated) { // never indexed
@@ -2511,7 +3007,7 @@ document.addEventListener('mouseup', () => {
 graphCanvas.addEventListener('mouseleave', hideWordTooltip);
 
 document.getElementById('show-graph').onclick = (e) => withBusy(e.target, () => showGraph('global'));
-for (const mode of ['global', 'current', 'word']) {
+for (const mode of ['global', 'current', 'word', 'text']) {
   document.getElementById('graph-' + mode).addEventListener('click', () => loadGraph(mode));
 }
 document.getElementById('graph-zoom-in').addEventListener('click', () => zoomGraph(1.2));
@@ -2522,6 +3018,7 @@ document.getElementById('graph-refresh').addEventListener('click', async () => {
   const button = document.getElementById('graph-refresh');
   const indicator = document.getElementById('graph-refresh-indicator');
   const load = graphLoad;
+  if (graphMode === 'text') { vaultMetrics = null; loadGraph('text'); return; }
   button.disabled = true;
   button.style.display = 'none';
   indicator.style.display = 'flex';
@@ -2583,7 +3080,7 @@ const editorWrap = document.getElementById('editor-wrap');
 const editor = document.getElementById('editor');
 const editPreview = document.getElementById('edit-preview');
 const saveState = document.getElementById('save-state');
-let editMode = false, dirty = false, lastSelfSave = 0;
+let editMode = false, dirty = false;
 
 // ---- Rust-computed source highlighting (backdrop overlay) ----
 const editorBackdrop = document.getElementById('editor-backdrop');
@@ -2608,6 +3105,11 @@ function spansToHtml(text, spans) {
 async function refreshHighlight() {
   const text = editor.value, seq = ++hlSeq;
   try {
+    if (docKind !== 'markdown') {
+      const html = await invoke('highlight_source', { source: text, path: currentFile });
+      if (seq === hlSeq) editorBackdrop.innerHTML = html + '\n';
+      return;
+    }
     const raw = await invoke('highlight_markdown', { source: text });
     if (seq !== hlSeq) return;                 // stale response
     const toChar = byteToCharIndex(text);
@@ -2616,7 +3118,7 @@ async function refreshHighlight() {
   } catch { editorBackdrop.textContent = text; }
 }
 editor.addEventListener('input', () => { editorBackdrop.textContent = editor.value + '\n'; clearTimeout(hlTimer); hlTimer = setTimeout(refreshHighlight, 120); });
-editor.addEventListener('scroll', () => { editorBackdrop.scrollTop = editor.scrollTop; }, { passive: true });
+editor.addEventListener('scroll', () => { editorBackdrop.scrollTop = editor.scrollTop; editorBackdrop.scrollLeft = editor.scrollLeft; }, { passive: true });
 
 // ---- Generic prompt overlay (input or textarea) ----
 const promptOverlay = document.getElementById('prompt-overlay');
@@ -2652,7 +3154,7 @@ async function enterEditMode() { await setViewMode('split'); }
 async function exitEditMode() { await setViewMode('read'); }
 document.getElementById('edit-toggle').onclick = () => {
   // Cycle Read → Live → Split → Read.
-  setViewMode(viewMode === 'read' ? 'live' : viewMode === 'live' ? 'split' : 'read');
+  setViewMode(viewMode === 'read' ? 'live' : viewMode === 'live' || (viewMode === 'rich' && docKind === 'html') ? 'split' : 'read');
 };
 document.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
@@ -2666,20 +3168,25 @@ document.addEventListener('keydown', (e) => {
   }
   if (mod && e.key === 's') {
     e.preventDefault();
-    if (viewMode === 'split') saveNow();
-    if (viewMode === 'live') { commitActiveBlock(false).then(saveLive); }
+    saveCurrent();
   }
 });
 
 // ---- Autosave + live preview ----
 async function saveNow(silent = false) {
-  if (!currentFile || !dirty) return;
+  const session = viewMode === 'rich' ? rich : null;
+  if (!currentFile || !dirty || (viewMode !== 'split' && !session) || conflict) return;
+  const path = currentFile, version = session?.version, content = currentEditText();
   try {
-    lastSelfSave = Date.now();
-    await invoke('save_file', { path: currentFile, content: editor.value, vaultRoot: currentFolder });
-    dirty = false;
-    if (!silent) saveState.textContent = 'saved ' + new Date().toLocaleTimeString();
-  } catch (e) { showError('Save failed: ' + e); }
+    if (session) await backupOriginal(path);
+    if (path !== currentFile) return; // switching files has saved it
+    await writeDoc(content);
+    // Else typed on meanwhile.
+    if (session ? session === rich && session.version === version : editor.value === content) dirty = false;
+    if (silent) return;
+    if (session) flashLive('saved');
+    else saveState.textContent = 'saved ' + new Date().toLocaleTimeString();
+  } catch (e) { await saveFailed(e); }
 }
 // Single autosave timer for the split editor: fires 1.2s after typing stops
 // and saves silently (no toast). Cmd+S / blur still call saveNow() with
@@ -2687,8 +3194,11 @@ async function saveNow(silent = false) {
 // here in Phase 1 — keeping only one autosave mechanism avoids double-saves.)
 let saveTimer = null, previewTimer = null;
 async function refreshEditPreview() {
-  editPreview.innerHTML = await invoke('render_markdown',
-    { md: editor.value, vaultRoot: currentFolder, filePath: currentFile });
+  if (docKind !== 'markdown') { editPreview.innerHTML = ''; return; }
+  const file = currentFile;
+  const html = await invoke('render_markdown', { md: editor.value, vaultRoot: currentFolder, filePath: file });
+  if (file !== currentFile) return;
+  editPreview.innerHTML = html;
   postRender(editPreview);
 }
 editor.addEventListener('input', () => {
@@ -2698,6 +3208,7 @@ editor.addEventListener('input', () => {
   saveTimer = setTimeout(() => { if (viewMode === 'split') saveNow(true); }, 1200);
   clearTimeout(previewTimer);
   previewTimer = setTimeout(refreshEditPreview, 150);
+  if (docKind !== 'markdown') return; // no #tag or [[link]] completion in code
   maybeAutocomplete();
   acMaybeShow(editor);
 });
@@ -2737,13 +3248,6 @@ document.getElementById('replace-all').onclick = () => {
 };
 
 // ---- Insert table ----
-document.getElementById('insert-table').onclick = () => {
-  const skeleton = '\n| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n';
-  editor.setRangeText(skeleton, editor.selectionStart, editor.selectionEnd, 'end');
-  editor.dispatchEvent(new Event('input'));
-  editor.focus();
-};
-
 // ---- Wikilink autocomplete ([[ trigger); shared between the source editor and
 // live-mode block textareas. Supersedes the `[[` branch of the legacy tag/link
 // autocomplete below (which now only handles #tags) so the two popups never
@@ -2784,7 +3288,7 @@ function acKeydown(e) {
     Array.from(wikiAc.children).forEach((el, i) => el.classList.toggle('sel', i === wacSel));
     e.preventDefault(); e.stopImmediatePropagation(); return true;
   }
-  if (e.key === 'Enter' || e.key === 'Tab') { acApply(); e.preventDefault(); e.stopImmediatePropagation(); return true; }
+  if (e.key === 'Enter' || e.code === 'Tab') { acApply(); e.preventDefault(); e.stopImmediatePropagation(); return true; }
   if (e.key === 'Escape') { acHide(); e.stopPropagation(); e.stopImmediatePropagation(); return true; }
   return false;
 }
@@ -2862,7 +3366,7 @@ editor.addEventListener('keydown', (e) => {
   if (!acItems.length) return;
   if (e.key === 'ArrowDown') { e.preventDefault(); acSel = (acSel + 1) % acItems.length; renderAc(); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); acSel = (acSel - 1 + acItems.length) % acItems.length; renderAc(); }
-  else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); acceptAc(acSel); }
+  else if (e.key === 'Enter' || e.code === 'Tab') { e.preventDefault(); acceptAc(acSel); }
   else if (e.key === 'Escape') hideAc();
 });
 editor.addEventListener('click', hideAc);
@@ -2895,7 +3399,7 @@ async function editorPaste(e, el) {
   };
   reader.readAsDataURL(file);
 }
-editor.addEventListener('paste', (e) => editorPaste(e, editor));
+editor.addEventListener('paste', (e) => { if (docKind === 'markdown') editorPaste(e, editor); });
 
 // ---- Click-to-toggle tasks in the reading view ----
 contentBox.addEventListener('click', async (e) => {
@@ -2904,7 +3408,6 @@ contentBox.addEventListener('click', async (e) => {
     const boxes = [...contentBox.querySelectorAll('input[type="checkbox"]')];
     const index = boxes.indexOf(e.target);
     try {
-      lastSelfSave = Date.now();
       await invoke('toggle_task', { path: currentFile, index, vaultRoot: currentFolder });
       openFile(currentFile, false, true);
     } catch (err) { showError(String(err)); }
@@ -2918,7 +3421,7 @@ document.getElementById('new-note').onclick = async () => {
   if (!title) return;
   try {
     const path = await invoke('create_note', { root: currentFolder, title, daily: false });
-    openFolder(currentFolder);
+    await refreshTree();
     await openFile(path);
     enterEditMode();
   } catch (e) { showError(String(e)); }
@@ -2928,21 +3431,19 @@ document.getElementById('rename-btn').onclick = async () => {
   const base = currentFile.split('/').pop().replace(/\.md$/, '');
   const newName = await ask('Rename note (inbound links will be rewritten)', { value: base });
   if (!newName || newName === base) return;
-  if (dirty) await saveNow();
+  if (!(await flushEdits())) return;
   try {
-    const newPath = await invoke('rename_note', { root: currentFolder, path: currentFile, newName });
-    openFolder(currentFolder);
-    editMode = false;
-    editorWrap.classList.remove('show');
-    document.getElementById('scroll').style.display = '';
-    document.getElementById('edit-toggle').textContent = 'Edit';
+    const oldPath = currentFile;
+    const newPath = await invoke('rename_note', { root: currentFolder, path: oldPath, newName });
+    renameInTabs(oldPath, newPath);
+    await refreshTree();
     await openFile(newPath);
     flashLive('renamed, links rewritten');
   } catch (e) { showError(String(e)); }
 };
 document.getElementById('edit-props').onclick = async () => {
   if (!currentFile) return;
-  if (dirty) await saveNow();
+  if (!(await flushEdits())) return;
   const source = await invoke('read_source', { path: currentFile });
   let yaml = '';
   if (source.startsWith('---\n')) {
@@ -2953,10 +3454,7 @@ document.getElementById('edit-props').onclick = async () => {
   if (edited === null) return;
   try {
     await invoke('set_frontmatter', { path: currentFile, yaml: edited, vaultRoot: currentFolder });
-    editor.value = await invoke('read_source', { path: currentFile });
-    dirty = false;
-    refreshEditPreview();
-    refreshHighlight();
+    await checkDisk();
     renderNotePanel(currentFile);
     flashLive('properties updated');
   } catch (e) { showError(String(e)); }
@@ -2982,11 +3480,18 @@ async function showResult(title, markdown) {
 async function showTabbedResult(title, sections) {
   lastResultMd = sections.map(s => `## ${s.label}\n\n${s.markdown}`).join('\n');
   document.getElementById('result-title').textContent = title;
-  const body = document.getElementById('result-body');
+  await showSections(resultTabs, document.getElementById('result-body'), sections);
+  document.getElementById('result-insert').style.display = editMode ? '' : 'none';
+  resultOverlay.classList.add('show');
+}
+// One tab per { label, markdown } section, rendered when first shown.
+async function showSections(tabsEl, body, sections) {
   const htmlCache = new Array(sections.length);
-  resultTabs.innerHTML = '';
+  let shown = 0;
+  tabsEl.innerHTML = '';
   async function select(i) {
-    [...resultTabs.children].forEach((b, j) => {
+    shown = i;
+    [...tabsEl.children].forEach((b, j) => {
       b.classList.toggle('active', j === i);
       b.setAttribute('aria-selected', j === i);
     });
@@ -2994,6 +3499,7 @@ async function showTabbedResult(title, sections) {
       htmlCache[i] = await invoke('render_markdown',
         { md: sections[i].markdown, vaultRoot: null, filePath: null });
     }
+    if (i !== shown) return; // another tab was picked meanwhile
     body.innerHTML = htmlCache[i];
     body.scrollTop = 0;
     postRender(body);
@@ -3003,20 +3509,18 @@ async function showTabbedResult(title, sections) {
     btn.textContent = s.label;
     btn.setAttribute('role', 'tab');
     btn.onclick = () => select(i);
-    resultTabs.appendChild(btn);
+    tabsEl.appendChild(btn);
   });
   // Left/Right arrows move between tabs when a tab has focus.
-  resultTabs.onkeydown = (e) => {
+  tabsEl.onkeydown = (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    const btns = [...resultTabs.children];
+    const btns = [...tabsEl.children];
     const cur = btns.findIndex(b => b.classList.contains('active'));
     const next = (cur + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length;
     btns[next].focus();
     select(next);
   };
   await select(0);
-  document.getElementById('result-insert').style.display = editMode ? '' : 'none';
-  resultOverlay.classList.add('show');
 }
 document.getElementById('result-close').onclick = () => resultOverlay.classList.remove('show');
 document.getElementById('result-copy').onclick = async () => {
@@ -3065,7 +3569,6 @@ const mouseWheelZoomCheckbox = document.getElementById('mouse-wheel-zoom');
 const zoomBehaviorRadios = document.querySelectorAll('input[name="zoom-behavior"]');
 const autoRestoreTabsCheckbox = document.getElementById('auto-restore-tabs');
 
-let currentPreferences = null;
 
 async function openSettings() {
   setFont.value = localStorage.getItem('fontSize') || '16';
@@ -3074,13 +3577,15 @@ async function openSettings() {
   document.getElementById('set-reopen').checked = !!localStorage.getItem('reopenLast');
   document.getElementById('set-live').checked = liveDefaultOn();
 
+  // The theme in use; it may be one this short list does not offer.
+  const themeNow = localStorage.getItem('theme') || 'system';
+  themeRadios.forEach(r => { r.checked = r.value === themeNow; });
   // Load vault-specific preferences if a vault is open
   if (currentFolder) {
     try {
-      currentPreferences = await invoke('get_preferences', { vault_root: currentFolder });
+      currentPreferences = await invoke('get_preferences', { vaultRoot: currentFolder });
       // Set form fields from preferences
       document.querySelector(`input[name="tab-mode"][value="${currentPreferences.tab_mode}"]`).checked = true;
-      document.querySelector(`input[name="theme-pref"][value="${currentPreferences.theme}"]`).checked = true;
       autoSaveCheckbox.checked = currentPreferences.auto_save;
       recycleRetentionSelect.value = currentPreferences.recycle_retention_days;
       mouseWheelZoomCheckbox.checked = currentPreferences.mouse_wheel_zoom;
@@ -3113,7 +3618,8 @@ function setLineHeight(lh) {
 
 async function saveSettings() {
   // Save legacy settings to localStorage
-  applyTheme(document.querySelector('input[name="theme-pref"]:checked').value || 'light');
+  const pickedTheme = document.querySelector('input[name="theme-pref"]:checked')?.value;
+  if (pickedTheme) applyTheme(pickedTheme);
   setFontSize(parseInt(setFont.value, 10) || 16);
   setLineHeight(parseFloat(setLineHeight_el.value) || 1.6);
   const key = setKey.value.trim();
@@ -3126,7 +3632,7 @@ async function saveSettings() {
     try {
       const updatedPrefs = {
         tab_mode: document.querySelector('input[name="tab-mode"]:checked').value,
-        theme: document.querySelector('input[name="theme-pref"]:checked').value,
+        theme: pickedTheme || currentPreferences.theme,
         auto_save: autoSaveCheckbox.checked,
         recycle_retention_days: parseInt(recycleRetentionSelect.value, 10),
         mouse_wheel_zoom: mouseWheelZoomCheckbox.checked,
@@ -3134,7 +3640,8 @@ async function saveSettings() {
         auto_restore_tabs: autoRestoreTabsCheckbox.checked,
         show_toast: currentPreferences.show_toast !== undefined ? currentPreferences.show_toast : true,
       };
-      await invoke('update_preferences', { vault_root: currentFolder, preferences: updatedPrefs });
+      await invoke('update_preferences', { vaultRoot: currentFolder, preferences: updatedPrefs });
+      currentPreferences = updatedPrefs;
       toast('Settings saved', 'success');
     } catch (e) {
       toast('Failed to save preferences: ' + friendlyError(e), 'error');
@@ -3196,8 +3703,18 @@ const COMMANDS = [
   { label: 'Daily Note (Cmd+D)', run: () => openDailyNote() },
   { label: 'New Note from Template…', run: () => newFromTemplate() },
   { label: 'Pin/Unpin Current Note', run: () => { if (currentFile) { togglePin(currentFile); } } },
-  { label: 'Open in New Tab (duplicate)', run: () => { if (currentFile) openInNewTab(currentFile); } },
+  { label: 'Tab: Toggle Full Width', run: () => toggleWide() },
+  { label: 'Tab: Search Open Tabs', run: () => toggleTabsMenu(true) },
+  { label: 'Tab: Reopen Closed', run: reopenTab },
   { label: 'Zen Mode (toggle sidebar)', run: toggleZen },
+  { label: 'Toggle Left Bar', run: () => toggleSidebar() },
+  { label: 'Switch Vault…', run: () => { toggleSidebar(false); switchTab('vaults-pane'); } },
+  { label: 'Text Analysis: Whole Vault', run: () => showGraph('text') },
+  { label: 'Show Edit Backups Folder', run: () => {
+    const file = localStorage.getItem('lastBackup');
+    if (file) invoke('reveal_in_finder', { path: file }).catch(e => showError(String(e)));
+    else toast('No edits have been backed up yet');
+  } },
   { label: 'Typewriter Mode', run: () => { typewriterOn = !typewriterOn; flashLive('typewriter ' + (typewriterOn ? 'on' : 'off')); } },
   { label: 'Document Statistics', run: showDocStats },
   { label: 'Drop Diagnostics (debug)', run: showDropDiag },
@@ -3221,6 +3738,12 @@ const COMMANDS = [
   { label: 'Theme: Dark Gold', run: () => applyTheme('darkgold') },
   { label: 'Theme: Dark Silver', run: () => applyTheme('darksilver') },
   { label: 'Theme: Black Silver', run: () => applyTheme('blacksilver') },
+  { label: 'File Types…', run: openFileTypes },
+  { label: 'Duplicate File', run: () => duplicateFile() },
+  { label: 'New Rich Text Document', run: () => newDocument('rtf') },
+  { label: 'New Web Page', run: () => newDocument('html') },
+  { label: 'Wider Left Bar', run: () => changeSidebarWidth(40) },
+  { label: 'Narrower Left Bar', run: () => changeSidebarWidth(-40) },
   { label: 'Settings…', run: openSettings },
   { label: 'Keyboard Shortcuts (?)', run: openCheatsheet },
   { label: 'Localize External Links…', run: localizeAllDialog },
@@ -3319,6 +3842,17 @@ function toggleTaskInEditor(index) {
 
 // ---- Zen & typewriter modes ----
 let typewriterOn = false;
+function toggleSidebar(hide = !document.body.classList.contains('no-sidebar')) {
+  document.body.classList.toggle('no-sidebar', hide);
+  localStorage.setItem('sidebarHidden', hide ? '1' : '');
+  const b = document.getElementById('sidebar-toggle');
+  b.textContent = hide ? '›' : '‹';
+  b.title = (hide ? 'Show' : 'Hide') + ` the left bar (${MOD}+Shift+B)`;
+  b.setAttribute('aria-label', hide ? 'Show the left bar' : 'Hide the left bar');
+  b.setAttribute('aria-expanded', String(!hide));
+}
+document.getElementById('sidebar-toggle').onclick = () => toggleSidebar();
+toggleSidebar(!!localStorage.getItem('sidebarHidden'));
 function toggleZen() { document.body.classList.toggle('zen'); }
 function centerCaret() {
   if (!typewriterOn || !editMode) return;
@@ -3357,7 +3891,7 @@ function formatKeydown(e, el) {
     el.dispatchEvent(new Event('input'));
     return;
   }
-  if (e.key === 'Tab' && !acItems.length) {
+  if (e.code === 'Tab' && !acItems.length) {
     const { selectionStart: a, value } = el;
     const lineStart = value.lastIndexOf('\n', a - 1) + 1;
     const lineEnd = value.indexOf('\n', a) < 0 ? value.length : value.indexOf('\n', a);
@@ -3406,7 +3940,25 @@ function formatKeydown(e, el) {
     }
   }
 }
-editor.addEventListener('keydown', (e) => { if (acKeydown(e)) return; formatKeydown(e, editor); });
+// Code: Tab indents, Shift+Tab outdents, Enter keeps the indentation. execCommand keeps undo working.
+function codeKeydown(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.shiftKey && e.code === 'Tab') { e.preventDefault(); codeOutdent(); }
+  if (e.shiftKey) return;
+  const before = editor.value.slice(0, editor.selectionStart);
+  const indent = before.slice(before.lastIndexOf('\n') + 1).match(/^[ \t]*/)[0];
+  let text = null;
+  if (e.code === 'Tab') text = /^\t/m.test(editor.value) || !/^ {2}/m.test(editor.value) ? '\t' : /^ {2}\S/m.test(editor.value) ? '  ' : '    ';
+  else if (e.key === 'Enter' && indent) text = '\n' + indent;
+  if (text === null) return;
+  e.preventDefault();
+  document.execCommand('insertText', false, text);
+}
+editor.addEventListener('keydown', (e) => {
+  if (docKind !== 'markdown') { codeKeydown(e); return; }
+  if (acKeydown(e)) return;
+  formatKeydown(e, editor);
+});
 
 // ---- Selection stats ----
 document.addEventListener('selectionchange', () => {
@@ -3611,11 +4163,18 @@ function hideCtx() {
 }
 document.addEventListener('click', hideCtx);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideCtx(); });
+// `key` is the item's keyboard shortcut, shown like in the menu bar.
 function showCtx(x, y, items) {
   ctxMenu.innerHTML = '';
   for (const it of items) {
     const div = document.createElement('div');
     div.textContent = it.label;
+    if (it.key) {
+      const key = document.createElement('span');
+      key.className = 'key';
+      key.textContent = it.key;
+      div.append(key);
+    }
     if (it.danger) div.className = 'danger';
 
     if (it.submenu) {
@@ -3649,9 +4208,9 @@ function showCtx(x, y, items) {
 
     ctxMenu.appendChild(div);
   }
-  ctxMenu.style.left = Math.min(x, innerWidth - 200) + 'px';
-  ctxMenu.style.top = Math.min(y, innerHeight - items.length * 32 - 12) + 'px';
   ctxMenu.style.display = 'block';
+  ctxMenu.style.left = Math.max(0, Math.min(x, innerWidth - ctxMenu.offsetWidth - 8)) + 'px';
+  ctxMenu.style.top = Math.max(0, Math.min(y, innerHeight - ctxMenu.offsetHeight - 8)) + 'px';
 }
 async function doCopyFile(path, format) {
   try {
@@ -3683,12 +4242,12 @@ async function doCopyFile(path, format) {
 }
 
 async function refreshTree() {
-  if (!currentFolder) return;
+  const root = currentFolder;
+  if (!root) return;
   try {
-    const nodes = await invoke('list_tree', { root: currentFolder });
-    const box = document.getElementById('tree-box');
-    box.innerHTML = '<div class="section-title">Files</div>';
-    renderTree(nodes, box);
+    const nodes = await invoke('list_tree', { root });
+    if (root !== currentFolder) return;
+    if (JSON.stringify(nodes) !== shownTree) showTree(nodes);
     await renderRecycleBin();
   } catch {}
 }
@@ -3707,7 +4266,7 @@ document.getElementById('tree-box').addEventListener('contextmenu', (e) => {
           const rel = dirOf.slice(currentFolder.length + 1);
           const title = rel ? rel + '/' + name : name;
           const p = await invoke('create_note', { root: currentFolder, title, daily: false, template: null });
-          await refreshTree(); openFile(p); enterEditMode();
+          await refreshTree(); await openFile(p); enterEditMode();
         } catch (err) { showError(String(err)); }
       } },
     { label: 'New folder', run: async () => {
@@ -3716,7 +4275,16 @@ document.getElementById('tree-box').addEventListener('contextmenu', (e) => {
         try { await invoke('new_folder', { path: dirOf + '/' + name }); refreshTree(); }
         catch (err) { showError(String(err)); }
       } },
+    { label: 'New rich text document', run: () => newDocument('rtf', dirOf) },
+    { label: 'New web page', run: () => newDocument('html', dirOf) },
   ];
+  if (!isDir) {
+    items.push({ label: 'Duplicate file', key: path === currentFile ? `${MOD}+Shift+S` : '', run: () => duplicateFile(path) });
+    items.push({ label: 'Open as', submenu: [
+      ...Object.entries(BEHAVIORS).filter(([b]) => b !== 'auto').map(([b, label]) => ({ label, run: () => { openOnceAs.set(path, b); openFile(path); } })),
+      { label: `Always for .${typeKey(path)}…`, run: () => { openFileTypes(); document.getElementById('types-filter').value = typeKey(path); renderFileTypes(); } },
+    ] });
+  }
   if (!isDir && path.endsWith('.md')) {
     items.push({ label: getPins().includes(path) ? 'Unpin' : 'Pin', run: () => togglePin(path) });
     items.push({ label: 'Rename (rewrites links)', run: async () => {
@@ -3724,7 +4292,9 @@ document.getElementById('tree-box').addEventListener('contextmenu', (e) => {
       const newName = await ask('Rename note', { value: base });
       if (!newName || newName === base) return;
       try {
+        if (path === currentFile && !(await flushEdits())) return;
         const np = await invoke('rename_note', { root: currentFolder, path, newName });
+        renameInTabs(path, np);
         await refreshTree(); openFile(np);
       } catch (err) { showError(String(err)); }
     } });
@@ -3753,7 +4323,9 @@ document.getElementById('tree-box').addEventListener('contextmenu', (e) => {
         if (yes !== 'DELETE') return;
         try {
           await invoke('delete_path', { path, vaultRoot: currentFolder });
-          if (currentFile === path) { currentFile = null; contentBox.innerHTML = ''; syncImageMode(); }
+          // The file is gone: its edits must not be saved back.
+          if (currentFile === path || currentFile?.startsWith(path + '/')) { dirty = liveDirty = false; endConflict(); }
+          closeTabs(tabs.map(t => t.path).filter(p => p === path || p.startsWith(path + '/')));
           refreshTree();
           flashLive('deleted');
         } catch (err) { showError(String(err)); }
@@ -3901,18 +4473,14 @@ async function newFromTemplate() {
   if (!title) return;
   try {
     const p = await invoke('create_note', { root: currentFolder, title, daily: false, template });
-    await refreshTree(); openFile(p); enterEditMode();
+    await refreshTree(); await openFile(p); enterEditMode();
   } catch (e) { showError(String(e)); }
 }
 document.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key === 'd') { e.preventDefault(); openDailyNote(); }
-  if (mod && e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); toggleZen(); }
-  if (mod && e.key === 'w' && tabs.length) { e.preventDefault(); if (activeTab >= 0) closeTab(activeTab); }
-  if (mod && /^[1-9]$/.test(e.key)) {
-    const i = parseInt(e.key, 10) - 1;
-    if (tabs[i]) { e.preventDefault(); activeTab = i; renderTabs(); saveTabs(); openFile(tabs[i], false); }
-  }
+  // In a text field this is redo.
+  if (mod && e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.closest?.('textarea, input')) { e.preventDefault(); toggleZen(); }
   if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); setFontSize((parseInt(localStorage.getItem('fontSize'), 10) || 16) + 1); }
   if (mod && e.key === '-') { e.preventDefault(); setFontSize((parseInt(localStorage.getItem('fontSize'), 10) || 16) - 1); }
   if (mod && e.key === '0') { e.preventDefault(); setFontSize(16); }
@@ -3929,26 +4497,47 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---- Multi-vault manager (Settings) ----
+function getVaults() { try { return JSON.parse(localStorage.getItem('vaults') || '[]'); } catch { return []; } }
+// Fills both the sidebar's Vaults tab and the list in Settings.
 function renderVaultList() {
-  const box = document.getElementById('vault-list');
-  const vaults = JSON.parse(localStorage.getItem('vaults') || '[]');
-  box.innerHTML = vaults.length ? '' : '<div class="pin-row"><span class="t">none yet</span></div>';
-  for (const v of vaults) {
-    const row = document.createElement('div');
-    row.className = 'pin-row';
-    row.innerHTML = `<span class="t">${escapeHtml(v)}</span>`;
-    const x = document.createElement('button');
-    x.className = 'close'; x.textContent = '×'; x.title = 'Forget vault';
-    x.onclick = (e) => {
-      e.stopPropagation();
-      localStorage.setItem('vaults', JSON.stringify(vaults.filter(o => o !== v)));
-      renderVaultList();
-    };
-    row.appendChild(x);
-    row.onclick = () => { settingsOverlay.classList.remove('show'); openFolder(v); };
-    box.appendChild(row);
+  // By name, so a vault keeps its place when it is opened.
+  const name = (v) => v.split('/').filter(Boolean).pop() || v;
+  const vaults = getVaults().sort((a, b) => name(a).localeCompare(name(b)));
+  for (const id of ['vault-list', 'vaults-list']) {
+    const box = document.getElementById(id);
+    box.innerHTML = vaults.length ? '' : '<div class="empty-state">No vaults opened yet.</div>';
+    for (const v of vaults) {
+      const current = v === currentFolder;
+      const row = document.createElement('div');
+      row.className = 'pin-row vault-row' + (current ? ' current' : '');
+      row.title = v;
+      row.innerHTML = `<span class="t">${escapeHtml(name(v))}<small>${escapeHtml(v)}</small></span>`;
+      if (current) row.setAttribute('aria-current', 'true');
+      else {
+        const x = document.createElement('button');
+        x.className = 'close'; x.textContent = '×'; x.title = 'Remove from this list (files are kept)';
+        x.onclick = (e) => {
+          e.stopPropagation();
+          localStorage.setItem('vaults', JSON.stringify(getVaults().filter(o => o !== v)));
+          renderVaultList();
+        };
+        row.appendChild(x);
+      }
+      row.onclick = () => { settingsOverlay.classList.remove('show'); switchVault(v); };
+      box.appendChild(row);
+    }
   }
 }
+async function switchVault(root) {
+  if (root !== currentFolder) {
+    await openFolder(root);
+    if (root !== currentFolder) return; // failed, or edits need a decision
+    document.getElementById('search-results').innerHTML = '<div class="empty-state">Type a query and press Enter to search the vault.</div>';
+  }
+  switchTab('files-pane');
+}
+document.getElementById('vaults-open').onclick = () => document.getElementById('open-folder').click();
+renderVaultList();
 document.getElementById('set-reopen').addEventListener('change', (e) => {
   localStorage.setItem('reopenLast', e.target.checked ? '1' : '');
 });
@@ -3956,7 +4545,8 @@ document.getElementById('set-live').addEventListener('change', (e) => {
   localStorage.setItem('liveDefault', e.target.checked ? '1' : '0');
 });
 if (localStorage.getItem('reopenLast') && localStorage.getItem('lastVault')) {
-  openFolder(localStorage.getItem('lastVault'));
+  // Deferred: the editor state it uses is defined further down.
+  setTimeout(() => openFolder(localStorage.getItem('lastVault')));
 }
 
 // ==== Phase D: in-place live editing (Typora-style blocks) ====
@@ -3972,14 +4562,14 @@ let liveDirty = false;
 function liveDefaultOn() { return localStorage.getItem('liveDefault') !== '0'; }
 
 async function saveLive() {
-  if (!liveDirty || !currentFile) return;
+  if (!liveDirty || !currentFile || viewMode !== 'live' || conflict) return;
+  const content = liveDoc;
   try {
-    lastSelfSave = Date.now();
-    await invoke('save_file', { path: currentFile, content: liveDoc, vaultRoot: currentFolder });
-    liveDirty = false;
+    await writeDoc(content);
+    if (liveDoc === content) liveDirty = false; // else edited meanwhile
     saveState.textContent = 'saved ' + new Date().toLocaleTimeString();
     flashLive('saved');
-  } catch (e) { showError('Save failed: ' + e); }
+  } catch (e) { await saveFailed(e); }
 }
 function scheduleLiveSave() {
   liveDirty = true;
@@ -3990,8 +4580,10 @@ function scheduleLiveSave() {
 async function renderLiveDoc(preserveScroll = true) {
   const ratio = preserveScroll && liveWrap.scrollHeight > 0
     ? liveWrap.scrollTop / liveWrap.scrollHeight : 0;
-  liveBlocks = await invoke('render_blocks',
-    { md: liveDoc, vaultRoot: currentFolder, filePath: currentFile });
+  const file = currentFile;
+  const blocks = await invoke('render_blocks', { md: liveDoc, vaultRoot: currentFolder, filePath: file });
+  if (file !== currentFile) return; // another document was opened meanwhile
+  liveBlocks = blocks;
   liveDocEl.innerHTML = '';
   activeBlockEl = null;
   liveBlocks.forEach((b, i) => {
@@ -4031,7 +4623,9 @@ async function commitActiveBlock(rerender = true) {
     postRender(el);
     return;
   }
-  liveBlocks[i].text = newText;
+  // A new last block needs a blank line before it, or it joins the previous one.
+  liveBlocks[i].text = (liveBlocks[i].separator || '') + newText;
+  liveBlocks[i].separator = '';
   liveDoc = liveBlocks.map(b => b.text).join('');
   scheduleLiveSave();
   if (rerender) await renderLiveDoc();
@@ -4097,9 +4691,8 @@ function activateBlock(el) {
 
 function appendBlock() {
   commitActiveBlock(false).then(() => {
-    if (liveDoc && !liveDoc.endsWith('\n')) liveDoc += '\n';
-    if (liveDoc && !liveDoc.endsWith('\n\n')) liveDoc += '\n';
-    liveBlocks.push({ text: '', html: '' });
+    const separator = !liveDoc || liveDoc.endsWith('\n\n') ? '' : liveDoc.endsWith('\n') ? '\n' : '\n\n';
+    liveBlocks.push({ text: '', html: '', separator });
     const div = document.createElement('div');
     div.className = 'block';
     div.dataset.i = liveBlocks.length - 1;
@@ -4166,42 +4759,266 @@ function flipTaskInString(str, index) {
   return null;
 }
 
+// ---- Changes made by other programs (CLIs, other editors) ----
+// `baseText` is the file's text the editors started from (or last saved);
+// saving fails if the file no longer holds it, so neither side is lost.
+let baseText = '', docStamp = '';
+let writing = Promise.resolve(); // saves run one after another
+function writeDoc(content) {
+  const path = currentFile;
+  const save = writing.then(async () => {
+    const stamp = await invoke('save_document', { path, content, expected: baseText, vaultRoot: currentFolder });
+    if (path === currentFile) { baseText = content; docStamp = stamp; }
+  });
+  writing = save.catch(() => {});
+  return save;
+}
+async function saveFailed(e) {
+  if (String(e) === 'CHANGED_ON_DISK') await checkDisk(true);
+  else showError('Save failed: ' + e);
+}
+function hasUnsavedEdits() {
+  if (viewMode === 'split' || viewMode === 'rich') return dirty;
+  if (viewMode !== 'live') return false;
+  const ta = activeBlockEl?.querySelector('textarea.block-edit');
+  return liveDirty || (!!ta && ta.value !== liveBlocks[activeBlockEl.dataset.i]?.text);
+}
+
+// Bring the open tab up to date if its file changed. With unsaved edits the
+// user chooses; without an answer the file wins and the edits are backed up.
+async function checkDisk(force = false) {
+  const path = currentFile, mode = viewMode;
+  if (!path || opening) return; // opening reads the file anyway
+  await writing;
+  let stamp = '';
+  try { stamp = await invoke('file_stamp', { path }); } catch {}
+  const moved = () => path !== currentFile || mode !== viewMode || opening;
+  if (moved() || (stamp === docStamp && !force)) return;
+  if (!stamp) {
+    docStamp = stamp;
+    showError(`${path.split('/').pop()} was deleted or moved by another program. This tab still shows its last content.`);
+    return;
+  }
+  if (mode === 'read') {
+    docStamp = stamp;
+    if (await openFile(path, false, true)) flashLive('updated from disk ' + new Date().toLocaleTimeString());
+    return;
+  }
+  let source;
+  try { source = await readDoc(path); }
+  catch (e) { docStamp = stamp; showError(String(e)); return; }
+  if (moved()) return;
+  if (!docStamp) clearError(); // it is back
+  docStamp = stamp;
+  if (source === baseText || conflict) return;
+  if (hasUnsavedEdits()) { startConflict(); return; }
+  await showDiskVersion(source);
+  flashLive('updated from disk ' + new Date().toLocaleTimeString());
+}
+let diskTimer = null;
+function scheduleDiskCheck() {
+  // Not restarted by further events: a file written constantly still updates.
+  diskTimer ??= setTimeout(() => { diskTimer = null; checkDisk(); }, 300);
+}
+// Watching can fail (network folders, inotify limits), so also look regularly.
+setInterval(() => { if (!document.hidden) checkDisk(); }, 3000);
+
+// Replace the editor's text, keeping the caret and scroll position.
+async function showDiskVersion(source) {
+  baseText = source;
+  clearTimeout(saveTimer);
+  clearTimeout(liveSaveTimer);
+  if (viewMode === 'split') {
+    const { selectionStart, selectionEnd, scrollTop } = editor;
+    editor.value = source;
+    editor.setSelectionRange(selectionStart, selectionEnd);
+    editor.scrollTop = scrollTop;
+    dirty = false;
+    saveState.textContent = '';
+    refreshHighlight();
+    refreshEditPreview();
+  } else if (viewMode === 'live') {
+    const i = activeBlockEl?.dataset.i, text = liveBlocks[i]?.text;
+    activeBlockEl = null;
+    liveDoc = source;
+    liveDirty = false;
+    await renderLiveDoc();
+    if (text && liveBlocks[i]?.text === text) activateBlock(liveDocEl.children[i]);
+  } else if (viewMode === 'rich') {
+    dirty = false;
+    if (docKind === 'html' && !splitHtml(source)) { await applyMode('split'); return; }
+    const top = activeScroller().scrollTop;
+    await richLoad(source);
+    activeScroller().scrollTop = top;
+  }
+}
+
+const CONFLICT_SECONDS = 30;
+const conflictBar = document.getElementById('conflict-bar');
+let conflict = null; // { timer, left, busy } while the user has to choose
+function showConflictBar(text, buttons) {
+  conflictBar.innerHTML = '<span></span>';
+  conflictBar.firstChild.textContent = text;
+  for (const [label, run] of buttons) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.onclick = run;
+    conflictBar.append(b);
+  }
+  conflictBar.hidden = false;
+}
+function startConflict() {
+  clearTimeout(saveTimer);
+  clearTimeout(liveSaveTimer);
+  const name = currentFile.split('/').pop();
+  showConflictBar(`${name} was changed by another program while you were editing.`, [
+    ['Keep my edits', () => resolveConflict(true)],
+    ['', () => resolveConflict(false)],
+  ]);
+  const button = conflictBar.lastChild;
+  const label = () => { button.textContent = `Load the new version (${conflict.left}s)`; };
+  conflict = { left: CONFLICT_SECONDS, busy: false };
+  conflict.timer = setInterval(() => {
+    if (conflict.busy) return;
+    conflict.left--;
+    label();
+    if (conflict.left <= 0) resolveConflict(false);
+  }, 1000);
+  label();
+}
+function endConflict() {
+  clearInterval(conflict?.timer);
+  conflict = null;
+  conflictBar.hidden = true;
+}
+// Never replace text while the user is typing: that restarts the countdown.
+document.addEventListener('input', (e) => {
+  if (conflict && e.target.matches?.('#editor, .block-edit')) conflict.left = CONFLICT_SECONDS;
+}, true);
+
+async function backupText(path, content) {
+  const file = await invoke('backup_text', { path, content });
+  localStorage.setItem('lastBackup', file);
+  return file;
+}
+async function resolveConflict(keepMine) {
+  if (!conflict || conflict.busy) return;
+  conflict.busy = true;
+  const path = currentFile;
+  try {
+    if (viewMode === 'live') { await commitActiveBlock(false); clearTimeout(liveSaveTimer); }
+    const mine = viewMode === 'live' ? liveDoc : currentEditText();
+    const disk = await readDoc(path).catch(() => null);
+    if (disk === null) { // deleted meanwhile: only the edits are left
+      endConflict();
+      if (viewMode === 'live') await renderLiveDoc();
+      showError(`${path.split('/').pop()} can no longer be read. Your edits are still in the editor; save to write the file again.`);
+      return;
+    }
+    // Whichever version loses is kept as a backup.
+    const backup = await backupText(path, keepMine ? disk : mine);
+    endConflict();
+    if (keepMine) { await writeMine(mine, disk); return; }
+    await showDiskVersion(disk);
+    showConflictBar('Loaded the new version from disk. Your edits were backed up.', [
+      ['Restore my edits', () => restoreEdits(path, mine)],
+      ['Show backup', () => invoke('reveal_in_finder', { path: backup }).catch(e => showError(String(e)))],
+      ['Dismiss', () => { conflictBar.hidden = true; }],
+    ]);
+  } catch (e) {
+    if (conflict) { conflict.busy = false; conflict.left = CONFLICT_SECONDS; }
+    showError(String(e));
+  }
+}
+// Save `text` over the version on disk, `disk`, which the user has seen.
+async function writeMine(text, disk) {
+  baseText = disk;
+  if (viewMode === 'live') { liveDoc = text; liveDirty = true; await renderLiveDoc(); await saveLive(); }
+  else if (viewMode === 'rich') {
+    if (currentEditText() !== text) await richLoad(text);
+    dirty = true;
+    await saveNow();
+  } else {
+    if (editor.value !== text) editor.value = text;
+    dirty = true;
+    refreshHighlight();
+    refreshEditPreview();
+    await saveNow();
+  }
+}
+async function restoreEdits(path, text) {
+  if (path !== currentFile) return;
+  conflictBar.hidden = true;
+  if (viewMode === 'read') await setViewMode('split');
+  if (!(await flushEdits()) || viewMode === 'read') return;
+  try {
+    await backupText(path, baseText);
+    await writeMine(text, baseText);
+  } catch (e) { showError(String(e)); }
+}
+
 // ---- View modes: read / live / split ----
+// Show the open document in `mode`, loading its source where needed. Pending
+// edits must have been flushed.
+async function applyMode(mode) {
+  const file = currentFile;
+  if (mode !== 'read') {
+    let parsed = null;
+    if (docKind === 'rtf') parsed = await invoke('read_rtf', { path: file }).catch(e => { showError(String(e)); return null; });
+    const source = docKind === 'rtf' ? parsed?.source ?? null
+      : await invoke('read_source', { path: file }).catch(e => { showError(String(e)); return null; });
+    if (file !== currentFile) return;
+    if (mode === 'rich' && docKind === 'html' && source !== null && !splitHtml(source)) {
+      toast('This page contains server code, so it can only be edited as HTML');
+      mode = 'split';
+    }
+    if (source !== null) baseText = source;
+    if (source === null) mode = 'read';
+    else if (mode === 'live') { liveDoc = source; liveDirty = false; }
+    else if (mode === 'rich') { dirty = false; await richLoad(source, parsed); if (file !== currentFile) return; }
+    else { if (editor.value !== source) editor.value = source; dirty = false; saveState.textContent = ''; }
+  }
+  viewMode = mode;
+  editMode = mode === 'split';
+  const inViewer = mode === 'read' && !!currentFile && VIEWER_KINDS.includes(docKind);
+  if (!inViewer) closeViewer();
+  if (mode !== 'rich') { rich = null; rtfPage.replaceChildren(); richWrap.querySelector('iframe')?.remove(); }
+  scrollBox.style.display = mode === 'read' && !inViewer ? '' : 'none';
+  viewerWrap.classList.toggle('show', inViewer);
+  richWrap.classList.toggle('show', mode === 'rich');
+  liveWrap.classList.toggle('show', mode === 'live');
+  editorWrap.classList.toggle('show', mode === 'split');
+  editorWrap.classList.toggle('code', docKind !== 'markdown');
+  const btn = document.getElementById('edit-toggle');
+  btn.textContent = mode === 'read' ? 'Edit' : mode === 'live' || (mode === 'rich' && docKind === 'html') ? 'Source' : 'Reading';
+  btn.disabled = !docEditable;
+  btn.title = currentFile && !docEditable ? 'This file can only be viewed' : 'Switch between reading and editing (Ctrl+E)';
+  renderDocBar();
+  if (mode === 'live') await renderLiveDoc(false);
+  if (mode === 'split') {
+    editorBackdrop.textContent = editor.value + '\n';
+    refreshHighlight();
+    refreshEditPreview();
+  }
+}
+
 async function setViewMode(mode) {
   if (mode === viewMode) return;
   acHide();
-  // Leave the current mode cleanly.
-  if (viewMode === 'split') { if (dirty) await saveNow(); editMode = false; editorWrap.classList.remove('show'); }
-  if (viewMode === 'live') { await commitActiveBlock(false); await saveLive(); liveWrap.classList.remove('show'); }
-  document.getElementById('scroll').style.display = 'none';
-  viewMode = mode;
-  const btn = document.getElementById('edit-toggle');
-  if (mode === 'read') {
-    document.getElementById('scroll').style.display = '';
-    btn.textContent = 'Edit';
-    window._noAutoLive = Date.now();
-    if (currentFile) openFile(currentFile, false, true);
-  } else if (mode === 'live') {
-    if (!currentFile || !/\.(md|markdown)$/.test(currentFile)) {
-      document.getElementById('scroll').style.display = '';
-      viewMode = 'read';
-      showError('Live editing works on Markdown files.');
-      return;
-    }
-    liveDoc = await invoke('read_source', { path: currentFile });
-    liveDirty = false;
-    liveWrap.classList.add('show');
-    btn.textContent = 'Reading';
-    renderLiveDoc(false);
-  } else if (mode === 'split') {
-    editMode = true;
-    editor.value = await invoke('read_source', { path: currentFile });
-    editorWrap.classList.add('show');
-    btn.textContent = 'Live';
-    refreshEditPreview();
-    refreshHighlight();
-    editor.focus();
+  hideAc();
+  if (mode !== 'read') {
+    if (!currentFile) { showError('Open a file first.'); return; }
+    if (!docEditable) { toast('This file can only be viewed'); return; }
+    // Live editing is block-based Markdown; other text uses the source editor.
+    if (docKind === 'rtf' || (mode === 'live' && docKind === 'html')) mode = 'rich';
+    if (mode === 'live' && docKind !== 'markdown') mode = 'split';
+    if (mode === viewMode) return;
   }
+  if (!(await flushEdits())) return;
+  await applyMode(mode);
+  if (mode === 'read' && currentFile) await openFile(currentFile, false, true);
+  if (viewMode === 'split') { editor.setSelectionRange(0, 0); editor.focus(); }
+  if (viewMode === 'rich') richFocus();
 }
 
 // ==== Phase E: native menu, OS opens, DOCX/RTF export ====
@@ -4228,10 +5045,22 @@ const MENU_ACTIONS = {
   'export-html': () => document.getElementById('export-html').click(),
   'export-docx': () => exportAs('docx'),
   'export-rtf': () => exportAs('rtf'),
-  'print': () => window.print(),
+  'exit': async () => { if (await flushEdits()) invoke('quit'); },
+  'new-rtf': () => newDocument('rtf'),
+  'new-html': () => newDocument('html'),
+  'save': () => saveCurrent(),
+  'duplicate': () => duplicateFile(),
+  'sidebar-wider': () => changeSidebarWidth(40),
+  'sidebar-narrower': () => changeSidebarWidth(-40),
+  'graph': () => document.getElementById('show-graph').click(),
+  'file-types': () => openFileTypes(),
+  'settings': () => openSettings(),
+  'shortcuts': () => openCheatsheet(),
+  'print': () => printDocument(),
   'mode-read': () => setViewMode('read'),
   'mode-live': () => setViewMode('live'),
   'mode-split': () => setViewMode('split'),
+  'sidebar': () => toggleSidebar(),
   'zen': () => toggleZen(),
   'theme-system': () => applyTheme('system'),
   'theme-light': () => applyTheme('light'),
@@ -4319,9 +5148,11 @@ document.getElementById('import-url').addEventListener('keydown', async (e) => {
 
 // ---- Insert text into the open note at the natural point ----
 async function appendToNote(text) {
+  if (!(await flushEdits())) return;
   const src = await invoke('read_source', { path: currentFile });
   const nl = src.endsWith('\n') ? '' : '\n';
   await invoke('save_file', { path: currentFile, content: src + nl + text + '\n', vaultRoot: currentFolder });
+  await checkDisk();
   toast('Added at end of note', 'success');
 }
 async function insertIntoNote(text) {
@@ -4711,7 +5542,6 @@ document.addEventListener('keydown', (e) => {
 
 renderRecents();
 </script>
-<script src="js/tab-manager.js"></script>
 <script src="image-zoom-ui.js"></script>
 </body>
 </html>

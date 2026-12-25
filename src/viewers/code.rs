@@ -1,11 +1,8 @@
 //! Code file viewer implementation with syntax highlighting
 
+use crate::syntax;
 use super::traits::{FileViewer, ViewerError, ViewerState};
 use std::path::PathBuf;
-use syntect::easy::HighlightLines;
-use syntect::highlighting::ThemeSet;
-use syntect::html::{styled_line_to_highlighted_html, IncludeBackground};
-use syntect::parsing::SyntaxSet;
 
 /// Viewer for code files with syntax highlighting
 ///
@@ -101,43 +98,18 @@ impl CodeViewer {
 
 impl FileViewer for CodeViewer {
     fn render(&self) -> Result<String, ViewerError> {
-        // Load default syntax definitions and theme
-        let syntax_set = SyntaxSet::load_defaults_newlines();
-        let theme_set = ThemeSet::load_defaults();
-        let theme = &theme_set.themes["base16-ocean.dark"];
-
-        // Find syntax for the language
-        let syntax = syntax_set
-            .find_syntax_by_token(&self.language)
-            .or_else(|| syntax_set.find_syntax_by_extension(&self.language))
-            .unwrap_or_else(|| syntax_set.find_syntax_plain_text());
-
-        let mut highlighter = HighlightLines::new(syntax, theme);
-
-        // Build HTML output with line numbers and syntax highlighting
-        let mut html = String::from("<pre style=\"background-color: #2b303b; color: #c0c5ce; padding: 12px; border-radius: 4px; overflow-x: auto; font-family: monospace;\">");
-
-        for (line_num, line) in self.content.lines().enumerate() {
-            let line_number = line_num + 1;
-            let ranges = highlighter
-                .highlight_line(line, &syntax_set)
-                .unwrap_or_default();
-
-            // Render each line with line number
-            html.push_str(&format!(
-                "<div class=\"line\" style=\"margin: 0;\"><span style=\"color: #65737e; margin-right: 12px;\">{:4}</span>",
-                line_number
-            ));
-
-            // Add highlighted code
-            let highlighted = styled_line_to_highlighted_html(&ranges, IncludeBackground::No)
-                .unwrap_or_else(|_| String::new());
-            html.push_str(&highlighted);
-            html.push_str("</div>");
-        }
-
-        html.push_str("</pre>");
-        Ok(html)
+        let syntax = syntax::syntax_for_file(&self.path, &self.language, &self.content);
+        // Line numbers sit in their own column, so selecting and copying code
+        // does not pick them up. Colors come from the app theme.
+        let numbers = (1..=self.content.lines().count().max(1))
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        Ok(format!(
+            "<div class=\"code-view\"><pre class=\"line-numbers\" aria-hidden=\"true\">{}</pre><pre class=\"code\"><code>{}</code></pre></div>",
+            numbers,
+            syntax::highlight(&self.content, syntax)
+        ))
     }
 
     fn get_state(&self) -> ViewerState {

@@ -225,6 +225,45 @@ pub fn detect_file_type(path: &Path) -> FileType {
     FileType::Hex
 }
 
+/// Lowercase extension without the dot, or "".
+pub fn extension_of(path: &Path) -> String {
+    path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Detect the type of an existing file, checking its content where the
+/// extension is unknown (Jenkinsfile, .service, LICENSE) or misleading (.pyc,
+/// .sqlite): text opens as code, everything else as hex.
+pub fn detect_file_type_with_content(path: &Path) -> std::io::Result<FileType> {
+    use std::io::Read;
+
+    let by_name = detect_file_type(path);
+    if matches!(by_name, FileType::Markdown | FileType::Image { .. }) {
+        return Ok(by_name);
+    }
+    let mut head = Vec::new();
+    std::fs::File::open(path)?.take(8192).read_to_end(&mut head)?;
+    Ok(match by_name {
+        _ if !looks_like_text(&head) => FileType::Hex,
+        FileType::Hex => FileType::Code { language: "plaintext".to_string() },
+        code => code,
+    })
+}
+
+/// Text has no control characters besides whitespace, form feed and escape.
+/// If it is not UTF-8, only some bytes may be non-ASCII (e.g. Latin-1).
+fn looks_like_text(head: &[u8]) -> bool {
+    let control = |b: &u8| (*b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r' | 0x0C | 0x1B)) || *b == 0x7F;
+    if head.iter().any(control) {
+        return false;
+    }
+    match std::str::from_utf8(head) {
+        Ok(_) => true,
+        // Cut in the middle of a character at the end of the sample.
+        Err(e) if e.error_len().is_none() => true,
+        Err(_) => head.iter().filter(|b| !b.is_ascii()).count() * 10 < head.len() * 3,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

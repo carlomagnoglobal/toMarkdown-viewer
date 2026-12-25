@@ -13,6 +13,9 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Clipboard operations** with multiple encoding formats (Base64, Hex, Markdown)
 - **Image zoom** with pan capability (1x to 15x magnification)
 - **Syntax highlighting** for code files
+- **Rich text (RTF) and web page (HTML) editors** with formatting toolbars; the original file is backed up before the first save
+- **Readers** for PDF, EPUB, KEPUB, AZW3/MOBI, CBZ and CBR. PostScript (.ps, .eps) needs [Ghostscript](https://ghostscript.com/), and KFX needs [Calibre](https://calibre-ebook.com/) with its KFX Input plugin. Books with DRM cannot be opened
+- **File type settings** to choose how each extension opens
 - **Vault indexing** with co-occurrence analysis and word graphs
 - **Dark/Light/Sepia themes** with full keyboard navigation
 - **Advanced file operations** including search, preview, and recent files

@@ -17,19 +17,23 @@ use to_markdown_mcp::obsidian::{tools as vault_tools, vault as obsidian_vault};
 use to_markdown_mcp::pipeline::convert_any_to_markdown;
 
 mod clipboard_ops;
+mod books;
 mod config;
 mod export;
 mod file_types;
 mod image_zoom;
 mod logging;
 mod render;
+mod rtf;
 mod state;
+mod syntax;
 mod vault;
+mod vault_metrics;
 mod viewers;
 mod word_graph;
 mod commands;
 use render::{render_note, RenderOpts};
-use file_types::{detect_file_type, FileType};
+use file_types::FileType;
 use viewers::{CodeViewer, ImageViewer, HexViewer, FileViewer};
 use state::{VaultViewerState, UserPreferences, TabMode, ZoomBehavior};
 use image_zoom::ZoomCalculator;
@@ -96,116 +100,253 @@ struct Rendered {
     words: usize,
     chars: usize,
     read_minutes: usize,
+    /// "markdown", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
+    /// "comic", "pdf" or "postscript".
+    kind: &'static str,
+    /// Whether the source can be edited and saved without losing data.
+    editable: bool,
+    size: u64,
+    /// See `file_stamp`.
+    stamp: String,
 }
 
 
-/// Polymorphic open_file command that routes to appropriate viewer based on file type.
-/// Returns Rendered struct for frontend compatibility.
+/// Render a file with the viewer matching its type, or with `open_as`: the
+/// user's choice for this extension (see `behavior_of` for the names).
 #[tauri::command]
-async fn open_file(path: String, vault_root: Option<String>) -> Result<Rendered, String> {
+async fn open_file(path: String, vault_root: Option<String>, open_as: Option<String>) -> Result<Rendered, String> {
     let p = PathBuf::from(&path);
     if !p.is_file() {
         return Err(format!("Not a file: {}", path));
     }
+    let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+    let size = meta.len();
+    let stamp = stamp_of(&meta);
+    let can_edit = !meta.permissions().readonly() && size <= to_markdown_mcp::pipeline::LARGE_FILE_BYTES;
+    let rendered = |html: String, text: &str, kind: &'static str, editable: bool| {
+        let words = text.split_whitespace().count();
+        Rendered {
+            title: p.file_name().and_then(|n| n.to_str()).unwrap_or("Untitled").to_string(),
+            html,
+            words,
+            chars: text.len(),
+            read_minutes: words.div_ceil(200), // Rough: ~200 words per minute
+            kind,
+            editable,
+            size,
+            stamp: stamp.clone(),
+        }
+    };
+    let opts = RenderOpts {
+        file_dir: p.parent(),
+        vault_root: vault_root.as_deref().map(Path::new),
+    };
 
-    let file_type = detect_file_type(&p);
+    let behavior = open_as.as_deref().filter(|b| *b != "auto").or_else(|| behavior_of(&p));
+    match behavior {
+        Some("rtf") => {
+            let doc = rtf::parse(&std::fs::read(&p).map_err(|e| e.to_string())?)?;
+            let html = format!("<div class=\"rtf-page\">{}</div>", doc.html);
+            return Ok(rendered(html, &doc.text, "rtf", can_edit));
+        }
+        Some("html") => {
+            let (source, utf8) = read_text_lossless(&p)?;
+            return Ok(rendered(String::new(), &source, "html", can_edit && utf8));
+        }
+        // The frontend loads these itself.
+        Some("ebook") => return Ok(rendered(String::new(), "", "ebook", false)),
+        Some("comic") => return Ok(rendered(String::new(), "", "comic", false)),
+        Some("pdf") => return Ok(rendered(String::new(), "", "pdf", false)),
+        Some("postscript") => return Ok(rendered(String::new(), "", "postscript", false)),
+        _ => {}
+    }
 
+    // Obsidian canvas files render via the JsonCanvas→Markdown converter.
+    if behavior.is_none() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("canvas")) {
+        let value = vault_tools::convert_canvas(&p).map_err(|e| e.to_string())?;
+        let md = value["markdown"].as_str().unwrap_or_default();
+        return Ok(rendered(render_note(md, &opts, 0), md, "canvas", can_edit));
+    }
+
+    let detected = file_types::detect_file_type_with_content(&p).map_err(|e| e.to_string())?;
+    let file_type = match behavior {
+        Some("markdown") => FileType::Markdown,
+        Some("hex") => FileType::Hex,
+        Some("image") => FileType::Image { format: file_types::extension_of(&p) },
+        Some("code") if !matches!(detected, FileType::Code { .. }) => FileType::Code { language: file_types::extension_of(&p) },
+        _ => detected,
+    };
     match file_type {
         FileType::Markdown => {
-            // Handle Markdown files using existing render_note pipeline
-            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
-            let opts = RenderOpts {
-                file_dir: p.parent(),
-                vault_root: vault_root.as_deref().map(Path::new),
-            };
-
-            // Obsidian canvas files render via the JsonCanvas→Markdown converter
-            let md = if ext == "canvas" {
-                let value = vault_tools::convert_canvas(&p).map_err(|e| e.to_string())?;
-                value["markdown"].as_str().unwrap_or_default().to_string()
-            } else {
-                std::fs::read_to_string(&p).map_err(|e| e.to_string())?
-            };
-
-            let html = render_note(&md, &opts, 0);
-            let word_count = md.split_whitespace().count();
-            let char_count = md.len();
-            let read_minutes = (word_count + 199) / 200; // Rough: ~200 words per minute
-
-            Ok(Rendered {
-                title: p.file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("Untitled")
-                    .to_string(),
-                html,
-                words: word_count,
-                chars: char_count,
-                read_minutes,
-            })
+            let (md, utf8) = read_text_lossless(&p)?;
+            Ok(rendered(render_note(&md, &opts, 0), &md, "markdown", can_edit && utf8))
         }
-
         FileType::Code { language } => {
-            // Handle code files with syntax highlighting
-            let content = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
-            let viewer = CodeViewer::new(p.clone(), language.clone(), content.clone(), false)
+            let (content, utf8) = read_text_lossless(&p)?;
+            let html = CodeViewer::new(p.clone(), language, content.clone(), false)
+                .and_then(|v| v.render())
                 .map_err(|e| e.to_string())?;
-            let html = viewer.render().map_err(|e| e.to_string())?;
-
-            let word_count = content.split_whitespace().count();
-            let char_count = content.len();
-            let read_minutes = (word_count + 199) / 200;
-
-            Ok(Rendered {
-                title: p.file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("Untitled")
-                    .to_string(),
-                html,
-                words: word_count,
-                chars: char_count,
-                read_minutes,
-            })
+            Ok(rendered(html, &content, "code", can_edit && utf8))
         }
-
         FileType::Image { format } => {
-            // Handle image files with dimensions
             let (width, height) = extract_image_dimensions(&p).unwrap_or((0, 0));
-            let viewer = ImageViewer::new(p.clone(), format, width, height)
+            let html = ImageViewer::new(p.clone(), format, width, height)
+                .and_then(|v| v.render())
                 .map_err(|e| e.to_string())?;
-            let html = viewer.render().map_err(|e| e.to_string())?;
-
-            Ok(Rendered {
-                title: p.file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("Image")
-                    .to_string(),
-                html,
-                words: 0,
-                chars: 0,
-                read_minutes: 0,
-            })
+            Ok(rendered(html, "", "image", false))
         }
-
-        FileType::Hex => {
-            // Handle binary/hex files
-            let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
-            let byte_count = bytes.len() as u64;
-            let viewer = HexViewer::new_from_bytes(p.clone(), bytes, byte_count)
-                .map_err(|e| e.to_string())?;
-            let html = viewer.render().map_err(|e| e.to_string())?;
-
-            Ok(Rendered {
-                title: p.file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("Binary")
-                    .to_string(),
-                html,
-                words: 0,
-                chars: 0,
-                read_minutes: 0,
-            })
-        }
+        // The frontend asks how to show binary files (see view_binary).
+        FileType::Hex => Ok(rendered(String::new(), "", "hex", false)),
     }
+}
+
+/// How a file is opened unless the user chose otherwise. None: as Markdown,
+/// code, image or hex, depending on its content.
+fn behavior_of(p: &Path) -> Option<&'static str> {
+    Some(match file_types::extension_of(p).as_str() {
+        "rtf" => "rtf",
+        "html" | "htm" | "xhtml" => "html",
+        "epub" | "kepub" | "azw" | "azw3" | "azw4" | "kfx" | "mobi" | "prc" | "fb2" | "fbz" => "ebook",
+        "cbz" | "cbr" => "comic",
+        "pdf" => "pdf",
+        "ps" | "eps" => "postscript",
+        _ => return None,
+    })
+}
+
+#[derive(Serialize)]
+struct RtfSource {
+    /// The file's text as `save_document` compares it.
+    source: String,
+    html: String,
+    head: rtf::RtfHead,
+}
+
+#[tauri::command]
+async fn read_rtf(path: String) -> Result<RtfSource, String> {
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let doc = rtf::parse(&bytes)?;
+    Ok(RtfSource {
+        source: String::from_utf8_lossy(&bytes).replace("\r\n", "\n"),
+        html: doc.html,
+        head: doc.head,
+    })
+}
+
+/// Like `read_rtf`, for text that is not in a file (edits to restore).
+#[tauri::command]
+async fn parse_rtf(source: String) -> Result<RtfSource, String> {
+    let doc = rtf::parse(source.as_bytes())?;
+    Ok(RtfSource { html: doc.html, head: doc.head, source })
+}
+
+async fn blocking_bytes(
+    work: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
+) -> Result<tauri::ipc::Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// A document's bytes for the PDF and e-book readers. `convert`: "postscript"
+/// (to PDF) or "ebook" (to EPUB).
+#[tauri::command]
+async fn read_document(path: String, convert: Option<String>) -> Result<tauri::ipc::Response, String> {
+    blocking_bytes(move || {
+        let p = Path::new(&path);
+        match convert.as_deref() {
+            Some("postscript") => books::postscript_to_pdf(p),
+            Some("ebook") => books::ebook_to_epub(p),
+            _ => std::fs::read(p).map_err(|e| e.to_string()),
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+async fn comic_pages(path: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || books::comic_pages(Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn comic_page(path: String, name: String) -> Result<tauri::ipc::Response, String> {
+    blocking_bytes(move || books::comic_page(Path::new(&path), &name)).await
+}
+
+/// Let web pages load pictures and styles from the folder of `path`.
+#[tauri::command]
+fn allow_page_assets(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    use tauri::Manager;
+    let dir = Path::new(&path).parent().ok_or("Not a file path")?;
+    app.asset_protocol_scope().allow_directory(dir, true).map_err(|e| e.to_string())
+}
+
+/// Quit; the frontend calls this once edits are saved.
+#[tauri::command]
+fn quit(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+/// Create a file; never overwrites one.
+#[tauri::command]
+fn new_file(path: String, content: String) -> Result<(), String> {
+    use std::io::Write;
+    std::fs::File::create_new(&path)
+        .and_then(|mut f| f.write_all(content.as_bytes()))
+        .map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { "A file with this name already exists".to_string() } else { e.to_string() })
+}
+
+/// Read a text file. Non-UTF-8 text is decoded as Latin-1 for display; the
+/// flag is false then, since saving would change its encoding.
+fn read_text_lossless(p: &Path) -> Result<(String, bool), String> {
+    let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
+    Ok(match String::from_utf8(bytes) {
+        Ok(s) => (s, true),
+        Err(e) => (e.as_bytes().iter().map(|&b| b as char).collect(), false),
+    })
+}
+
+/// Highlighted HTML for the source editor; its text equals `source`.
+#[tauri::command]
+async fn highlight_source(source: String, path: String) -> String {
+    let p = Path::new(&path);
+    let language = match file_types::detect_file_type(p) {
+        FileType::Code { language } => language,
+        _ => String::new(),
+    };
+    syntax::highlight(&source, syntax::syntax_for_file(p, &language, &source))
+}
+
+/// Open a file with the system's default application.
+#[tauri::command]
+fn open_external(path: String) -> Result<(), String> {
+    if !Path::new(&path).is_file() {
+        return Err(format!("Not a file: {}", path));
+    }
+    open_with_system(&path)
+}
+
+/// Open a link from a document in the browser or mail program.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    if !["http://", "https://", "mailto:"].iter().any(|p| url.to_ascii_lowercase().starts_with(p)) {
+        return Err(format!("Not a web link: {url}"));
+    }
+    open_with_system(&url)
+}
+
+fn open_with_system(target: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let child = std::process::Command::new("open").arg(target).spawn();
+    #[cfg(target_os = "linux")]
+    let child = std::process::Command::new("xdg-open").arg(target).spawn();
+    #[cfg(target_os = "windows")]
+    let child = std::process::Command::new("explorer").arg(target).spawn();
+    let mut child = child.map_err(|e| e.to_string())?;
+    // Reap it in the background; some openers stay alive with the app.
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// Extract image dimensions from a file using the image crate.
@@ -226,9 +367,12 @@ async fn view_binary(path: String, format: String) -> Result<Rendered, String> {
         return Err(format!("Not a file: {}", path));
     }
 
-    let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
-    let byte_count = bytes.len() as u64;
-    let viewer = HexViewer::new_from_bytes(p.clone(), bytes, byte_count)
+    let size = std::fs::metadata(&p).map(|m| m.len()).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(&p)
+        .and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, viewers::hex::MAX_DISPLAY_BYTES as u64), &mut bytes))
+        .map_err(|e| e.to_string())?;
+    let viewer = HexViewer::new_from_bytes(p.clone(), bytes, size)
         .map_err(|e| e.to_string())?;
 
     let html = match format.as_str() {
@@ -247,6 +391,10 @@ async fn view_binary(path: String, format: String) -> Result<Rendered, String> {
         words: 0,
         chars: 0,
         read_minutes: 0,
+        kind: "hex",
+        editable: false,
+        size,
+        stamp: String::new(),
     })
 }
 
@@ -259,12 +407,22 @@ struct WatchState {
     file: Mutex<Option<notify::RecommendedWatcher>>,
 }
 
+/// Whether a changed path matters to the open vault. Folders the sidebar does
+/// not list (.git, node_modules) can change constantly.
+fn is_vault_change(root: &Path, path: &Path) -> bool {
+    !path.strip_prefix(root).unwrap_or(path).components().any(|c| {
+        let name = c.as_os_str().to_string_lossy();
+        name.starts_with('.') || EXCLUDED_DIRS.contains(&name.as_ref())
+    })
+}
+
 fn make_watcher(
     app: tauri::AppHandle,
     event_name: &'static str,
     target: &Path,
     mode: notify::RecursiveMode,
 ) -> Result<notify::RecommendedWatcher, String> {
+    let vault = (mode == notify::RecursiveMode::Recursive).then(|| target.to_path_buf());
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(event) = res {
             // Only content-affecting events; skip pure access notifications.
@@ -278,6 +436,7 @@ fn make_watcher(
                     .paths
                     .iter()
                     .filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(word_graph::db::DB_FILE_NAME)))
+                    .filter(|p| vault.as_ref().is_none_or(|root| is_vault_change(root, p)))
                     .map(|p| p.to_string_lossy().into_owned())
                     .collect();
                 if paths.is_empty() {
@@ -551,21 +710,109 @@ fn read_source(path: String) -> Result<String, String> {
     if size > to_markdown_mcp::pipeline::LARGE_FILE_BYTES {
         return Err("File too large to edit here".to_string());
     }
-    std::fs::read_to_string(&p).map_err(|e| e.to_string())
+    // Text fields only hold "\n"; save_file restores Windows line endings.
+    std::fs::read_to_string(&p).map(|s| s.replace("\r\n", "\n")).map_err(|e| e.to_string())
 }
 
 /// Atomic save: write a temp file next to the target, then rename over it.
-/// Invalidates the vault index so links/backlinks stay fresh.
+/// Keeps the file's permissions, symlink and line-ending style. Invalidates
+/// the vault index so links/backlinks stay fresh.
 #[tauri::command]
 fn save_file(path: String, content: String, vault_root: Option<String>) -> Result<(), String> {
-    let p = PathBuf::from(&path);
-    let tmp = p.with_extension("tomarkdown.tmp");
-    std::fs::write(&tmp, &content).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
+    use std::io::{BufRead, Write};
+
+    // Renaming over a symlink would replace the link instead of its target.
+    let p = std::fs::canonicalize(&path).unwrap_or_else(|_| PathBuf::from(&path));
+    let mut content = content.replace("\r\n", "\n");
+    let mut permissions = None;
+    if let Ok(existing) = std::fs::File::open(&p) {
+        let perms = existing.metadata().map_err(|e| e.to_string())?.permissions();
+        if perms.readonly() {
+            return Err("the file is read-only".to_string());
+        }
+        permissions = Some(perms);
+        let mut first_line = Vec::new();
+        let _ = std::io::BufReader::new(existing).read_until(b'\n', &mut first_line);
+        if first_line.ends_with(b"\r\n") {
+            content = content.replace('\n', "\r\n");
+        }
+    }
+    let name = p.file_name().ok_or("Not a file path")?.to_string_lossy();
+    let tmp = p.with_file_name(format!(".{name}.tomarkdown.tmp"));
+    let write = || -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(content.as_bytes())?;
+        if let Some(perms) = permissions {
+            f.set_permissions(perms)?;
+        }
+        std::fs::rename(&tmp, &p)
+    };
+    write().map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })?;
     if let Some(root) = vault_root {
         obsidian_vault::invalidate(Path::new(&root));
     }
     Ok(())
+}
+
+/// Changes whenever the file is written: how open tabs notice other programs.
+fn stamp_of(meta: &std::fs::Metadata) -> String {
+    let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    format!("{}:{}", modified.map_or(0, |d| d.as_nanos()), meta.len())
+}
+
+#[tauri::command]
+fn file_stamp(path: String) -> Result<String, String> {
+    std::fs::metadata(&path).map(|m| stamp_of(&m)).map_err(|e| e.to_string())
+}
+
+/// Error of `save_document` when another program changed the file.
+const CHANGED_ON_DISK: &str = "CHANGED_ON_DISK";
+
+/// Save an editor's text, unless the file no longer holds `expected`, the
+/// text the edits are based on. Returns the new `file_stamp`.
+#[tauri::command]
+fn save_document(
+    path: String,
+    content: String,
+    expected: String,
+    vault_root: Option<String>,
+) -> Result<String, String> {
+    match std::fs::read(&path) {
+        Ok(bytes) if String::from_utf8_lossy(&bytes).replace("\r\n", "\n") != expected => {
+            return Err(CHANGED_ON_DISK.to_string());
+        }
+        // A deleted file is written again, which keeps the edits.
+        _ => save_file(path.clone(), content, vault_root)?,
+    }
+    file_stamp(path)
+}
+
+/// Keep a version of a document that is about to be replaced. It is stored in
+/// the app's data folder, not in the vault. Returns the backup's path.
+#[tauri::command]
+fn backup_text(app: tauri::AppHandle, path: String, content: String) -> Result<String, String> {
+    let file = backup_target(&app, &path)?;
+    std::fs::write(&file, content).map_err(|e| e.to_string())?;
+    Ok(file.display().to_string())
+}
+
+/// Back up a file unchanged, before an editor that rewrites it saves.
+#[tauri::command]
+fn backup_file(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let file = backup_target(&app, &path)?;
+    std::fs::copy(&path, &file).map_err(|e| e.to_string())?;
+    Ok(file.display().to_string())
+}
+
+fn backup_target(app: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("edit-backups");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let name = Path::new(path).file_name().ok_or("Not a file path")?.to_string_lossy();
+    Ok(dir.join(format!("{}-{}", chrono::Local::now().format("%Y%m%d-%H%M%S%3f"), name)))
 }
 
 /// Render markdown for the edit-mode live preview (same pipeline as open_file).
@@ -1529,17 +1776,22 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
     let app_menu = Submenu::with_items(app, "toMarkdown", true, &[
         &PredefinedMenuItem::hide(app, None)?,
         &PredefinedMenuItem::separator(app)?,
-        &MenuItem::with_id(app, "exit", "Exit", true, None::<&str>)?,
+        &MenuItem::with_id(app, "exit", "Exit", true, Some("CmdOrCtrl+Q"))?,
     ])?;
     let file = Submenu::with_items(app, "File", true, &[
         &MenuItem::with_id(app, "open-folder", "Open Folder…", true, Some("CmdOrCtrl+Shift+O"))?,
-        &MenuItem::with_id(app, "open-file", "Open File…", true, None::<&str>)?,
+        &MenuItem::with_id(app, "open-file", "Open File…", true, Some("CmdOrCtrl+Alt+O"))?,
         &MenuItem::with_id(app, "new-note", "New Note", true, Some("CmdOrCtrl+N"))?,
-        &MenuItem::with_id(app, "daily-note", "Daily Note", true, None::<&str>)?,
+        &MenuItem::with_id(app, "new-rtf", "New Rich Text Document", true, Some("CmdOrCtrl+Alt+N"))?,
+        &MenuItem::with_id(app, "new-html", "New Web Page", true, Some("CmdOrCtrl+Shift+N"))?,
+        &MenuItem::with_id(app, "daily-note", "Daily Note", true, Some("CmdOrCtrl+D"))?,
         &PredefinedMenuItem::separator(app)?,
-        &MenuItem::with_id(app, "export-html", "Export HTML…", true, None::<&str>)?,
-        &MenuItem::with_id(app, "export-docx", "Export DOCX…", true, None::<&str>)?,
-        &MenuItem::with_id(app, "export-rtf", "Export RTF…", true, None::<&str>)?,
+        &MenuItem::with_id(app, "save", "Save", true, Some("CmdOrCtrl+S"))?,
+        &MenuItem::with_id(app, "duplicate", "Duplicate File", true, Some("CmdOrCtrl+Shift+S"))?,
+        &PredefinedMenuItem::separator(app)?,
+        &MenuItem::with_id(app, "export-html", "Export HTML…", true, Some("CmdOrCtrl+Shift+H"))?,
+        &MenuItem::with_id(app, "export-docx", "Export DOCX…", true, Some("CmdOrCtrl+Shift+D"))?,
+        &MenuItem::with_id(app, "export-rtf", "Export RTF…", true, Some("CmdOrCtrl+Shift+F"))?,
         &MenuItem::with_id(app, "print", "Print / PDF…", true, Some("CmdOrCtrl+P"))?,
     ])?;
     let edit = Submenu::with_items(app, "Edit", true, &[
@@ -1552,11 +1804,15 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         &PredefinedMenuItem::select_all(app, None)?,
     ])?;
     let view = Submenu::with_items(app, "View", true, &[
-        &MenuItem::with_id(app, "mode-read", "Reading", true, None::<&str>)?,
+        &MenuItem::with_id(app, "mode-read", "Reading", true, Some("CmdOrCtrl+Shift+R"))?,
         &MenuItem::with_id(app, "mode-live", "Live Editing", true, Some("CmdOrCtrl+E"))?,
         &MenuItem::with_id(app, "mode-split", "Split Source", true, Some("CmdOrCtrl+Shift+E"))?,
         &PredefinedMenuItem::separator(app)?,
-        &MenuItem::with_id(app, "zen", "Zen Mode", true, None::<&str>)?,
+        &MenuItem::with_id(app, "sidebar", "Toggle Sidebar", true, Some("CmdOrCtrl+Shift+B"))?,
+        &MenuItem::with_id(app, "sidebar-wider", "Wider Sidebar", true, Some("Alt+Shift+Right"))?,
+        &MenuItem::with_id(app, "sidebar-narrower", "Narrower Sidebar", true, Some("Alt+Shift+Left"))?,
+        &MenuItem::with_id(app, "graph", "Graph", true, Some("CmdOrCtrl+Shift+G"))?,
+        &MenuItem::with_id(app, "zen", "Zen Mode", true, Some("F11"))?,
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "theme-system", "Theme: System", true, None::<&str>)?,
         &MenuItem::with_id(app, "theme-light", "Theme: Light", true, None::<&str>)?,
@@ -1582,7 +1838,12 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         &PredefinedMenuItem::separator(app)?,
         &PredefinedMenuItem::about(app, Some("About toMarkdown Viewer"), Some(about_metadata))?,
     ])?;
-    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])
+    let settings = Submenu::with_items(app, "Settings", true, &[
+        &MenuItem::with_id(app, "file-types", "File Types…", true, Some("CmdOrCtrl+Shift+Y"))?,
+        &MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?,
+        &MenuItem::with_id(app, "shortcuts", "Keyboard Shortcuts", true, Some("F1"))?,
+    ])?;
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &settings, &window])
 }
 
 /// Read a small text file (user CSS). Capped at 1MB.
@@ -1720,28 +1981,48 @@ struct MetricsSection {
     markdown: String,
 }
 
+fn freq_table(rows: &[(String, usize)], total: usize) -> String {
+    if rows.is_empty() {
+        return "(none)\n".into();
+    }
+    let mut s = String::from("| # | Item | Count | Share |\n| --- | --- | --- | --- |\n");
+    for (i, (w, c)) in rows.iter().enumerate() {
+        let share = if total > 0 { *c as f64 * 100.0 / total as f64 } else { 0.0 };
+        s.push_str(&format!(
+            "| {} | `{}` | {} | {:.1}% |\n",
+            i + 1,
+            w.replace('|', "\\|").replace('`', "'"),
+            c,
+            share
+        ));
+    }
+    s
+}
+
+/// Text analysis of the whole vault. Starting another one, or
+/// `cancel_vault_metrics`, stops it with the error "cancelled".
+#[tauri::command]
+async fn vault_metrics(app: tauri::AppHandle, root: String) -> Result<Vec<MetricsSection>, String> {
+    let run = vault_metrics::cancel();
+    tauri::async_runtime::spawn_blocking(move || {
+        vault_metrics::analyze(Path::new(&root), run, |done, total| {
+            let _ = app.emit("vault-metrics-progress", (done, total));
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn cancel_vault_metrics() {
+    vault_metrics::cancel();
+}
+
 /// TUI-style text analysis: word/char/space/token counts (OpenAI exact +
 /// Anthropic estimate) with full frequency tables, one section per tab.
 #[tauri::command]
 async fn text_metrics(content: String) -> Result<Vec<MetricsSection>, String> {
     use to_markdown_mcp::textmetrics::{analyze_text, TokenizerSpec};
-    fn freq_table(rows: &[(String, usize)], total: usize) -> String {
-        if rows.is_empty() {
-            return "(none)\n".into();
-        }
-        let mut s = String::from("| # | Item | Count | Share |\n| --- | --- | --- | --- |\n");
-        for (i, (w, c)) in rows.iter().enumerate() {
-            let share = if total > 0 { *c as f64 * 100.0 / total as f64 } else { 0.0 };
-            s.push_str(&format!(
-                "| {} | `{}` | {} | {:.1}% |\n",
-                i + 1,
-                w.replace('|', "\\|").replace('`', "'"),
-                c,
-                share
-            ));
-        }
-        s
-    }
     tauri::async_runtime::spawn_blocking(move || {
         let openai = analyze_text(&content, &TokenizerSpec::OpenAi { model: "gpt-4o".into() })
             .map_err(|e| e.to_string())?;
@@ -2023,10 +2304,6 @@ fn main() {
         .manage(Mutex::new(HashMap::<String, ZoomCalculator>::new()))
         .menu(build_menu)
         .on_menu_event(|app, event| {
-            if event.id().0 == "exit" {
-                app.exit(0);
-                return;
-            }
             let _ = app.emit("menu-action", event.id().0.clone());
         })
         .setup(|app| {
@@ -2054,7 +2331,9 @@ fn main() {
             reveal_in_finder, unlinked_mentions, render_blocks,
             export_docx, export_rtf, take_pending_opens,
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
-            text_metrics, highlight_markdown, debug_log, debug_log_path, read_drag_pasteboard,
+            text_metrics, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
+            file_stamp, save_document, backup_text, backup_file, read_rtf, parse_rtf, read_document,
+            comic_pages, comic_page, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
             word_graph_data, index_vault_words, delta_index_vault_words, word_graph_notes,
             commands::file_ops::duplicate_file, commands::file_ops::create_markdown_note,
             commands::preview::get_file_preview,
@@ -2164,6 +2443,112 @@ mod tests {
         // Local graph keeps only the focused note's neighborhood.
         let local = tauri::async_runtime::block_on(graph_data(root.clone(), Some(format!("{}/Note A.md", root)))).unwrap();
         assert!(local["nodes"].as_array().unwrap().len() <= g["nodes"].as_array().unwrap().len());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn save_file_keeps_mode_line_endings_and_symlink() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("run.sh");
+        std::fs::write(&file, "a\r\nb\r\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let link = dir.path().join("link.sh");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let link_path = link.display().to_string();
+
+        assert_eq!(read_source(link_path.clone()).unwrap(), "a\nb\n");
+        save_file(link_path, "a\nb\nc\n".into(), None).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"a\r\nb\r\nc\r\n");
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o755);
+        assert!(link.symlink_metadata().unwrap().is_symlink());
+
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(save_file(file.display().to_string(), "x".into(), None).is_err());
+        // No temp files are left behind.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn save_document_never_overwrites_an_unseen_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.md");
+        let path = file.display().to_string();
+        std::fs::write(&file, "one\r\n").unwrap();
+        let save = |text: &str, expected: &str| save_document(path.clone(), text.into(), expected.into(), None);
+
+        let stamp = save("two\n", "one\n").unwrap();
+        assert_eq!(stamp, file_stamp(path.clone()).unwrap());
+        assert_eq!(std::fs::read(&file).unwrap(), b"two\r\n");
+
+        std::fs::write(&file, "from a CLI\n").unwrap();
+        assert_ne!(stamp, file_stamp(path.clone()).unwrap());
+        assert_eq!(save("mine\n", "two\n").unwrap_err(), CHANGED_ON_DISK);
+        assert_eq!(std::fs::read(&file).unwrap(), b"from a CLI\n");
+
+        std::fs::remove_file(&file).unwrap();
+        save("mine\n", "two\n").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"mine\n");
+    }
+
+    #[test]
+    fn vault_changes_skip_hidden_and_build_folders() {
+        let root = Path::new("/home/u/.notes/build");
+        for (path, expected) in [("a.md", true), ("sub/a.md", true), (".git/index", false), ("x/node_modules/y.js", false)] {
+            assert_eq!(is_vault_change(root, &root.join(path)), expected, "{path}");
+        }
+    }
+
+    #[test]
+    fn open_file_follows_the_chosen_behavior() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = |name: &str, bytes: &[u8], open_as: Option<&str>| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, bytes).unwrap();
+            let r = open_file(p.display().to_string(), None, open_as.map(String::from));
+            tauri::async_runtime::block_on(r).unwrap()
+        };
+        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.cbr", "comic"), ("a.pdf", "pdf"), ("a.ps", "postscript")] {
+            assert_eq!(open(name, b"x", None).kind, kind, "{name}");
+        }
+        let rtf = open("a.rtf", br"{\rtf1 one two\par}", None);
+        assert_eq!((rtf.kind, rtf.words, rtf.editable), ("rtf", 2, true));
+        assert_eq!(open("a.html", b"<p>", Some("code")).kind, "code");
+        assert_eq!(open("a.txt", b"# hi", Some("markdown")).kind, "markdown");
+        assert_eq!(open("a.txt", b"hi", Some("auto")).kind, "code");
+        assert_eq!(open("a.md", b"hi", Some("hex")).kind, "hex");
+    }
+
+    #[test]
+    fn new_file_never_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.rtf");
+        let path = file.display().to_string();
+        new_file(path.clone(), "x".into()).unwrap();
+        assert!(new_file(path, "y".into()).is_err());
+        assert_eq!(std::fs::read(file).unwrap(), b"x");
+    }
+
+    #[test]
+    fn open_file_detects_kind_from_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = |name: &str, bytes: &[u8]| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, bytes).unwrap();
+            tauri::async_runtime::block_on(open_file(p.display().to_string(), None, None)).unwrap()
+        };
+        for name in ["Jenkinsfile", "a.service", "LICENSE", "a.csv", "a.ts", "a.toml"] {
+            let r = open(name, b"text <b>&\n");
+            assert_eq!((r.kind, r.editable), ("code", true), "{name}");
+            assert!(!r.html.contains("<b>"), "{name}");
+        }
+        assert_eq!(open("empty.txt", b"").kind, "code");
+        assert_eq!(open("a.md", b"# hi").kind, "markdown");
+        assert_eq!(open("a.pyc", b"\x00\x01").kind, "hex");
+        // Latin-1 is readable but not editable: saving would re-encode it.
+        let latin1 = open("latin1.txt", b"caf\xe9 au lait\n");
+        assert_eq!((latin1.kind, latin1.editable), ("code", false));
+        assert!(latin1.html.contains("café"));
     }
 
     #[test]
@@ -2469,7 +2854,7 @@ mod tests {
     #[test]
     fn canvas_files_render() {
         let root = fixture_vault();
-        let r = tauri::async_runtime::block_on(open_file(format!("{}/Board.canvas", root), Some(root))).unwrap();
+        let r = tauri::async_runtime::block_on(open_file(format!("{}/Board.canvas", root), Some(root), None)).unwrap();
         assert!(!r.html.trim().is_empty());
     }
 

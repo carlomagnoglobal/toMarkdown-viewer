@@ -50,3 +50,10 @@ fn test_hex_viewer_16_bytes_per_line() {
     // Verify second offset is 00000010 (16 in hex)
     assert!(html.contains("00000010"), "Second row should have offset 00000010");
 }
+
+#[test]
+fn test_hex_viewer_escapes_ascii_column() {
+    let bytes = b"<b>&</b>".to_vec();
+    let html = HexViewer::new_from_bytes(PathBuf::from("a.bin"), bytes, 8).unwrap().render().unwrap();
+    assert!(html.contains("&lt;b&gt;&amp;&lt;/b&gt;"));
+}
