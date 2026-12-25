@@ -102,7 +102,7 @@ struct Rendered {
     chars: usize,
     read_minutes: usize,
     /// "markdown", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
-    /// "comic", "pdf", "postscript", "dvi", "djvu", "latexpdf", "word", "table",
+    /// "comic", "pdf", "postscript", "dvi", "djvu", "djvutext", "latexpdf", "word", "table",
     /// "csv", "zip" or "media".
     kind: &'static str,
     /// Whether the source can be edited and saved without losing data.
@@ -168,7 +168,7 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         Some("pdf") => return Ok(rendered(String::new(), "", "pdf", false)),
         Some("postscript") => return Ok(rendered(String::new(), "", "postscript", false)),
         Some("dvi") => return Ok(rendered(String::new(), "", "dvi", false)),
-        Some("djvu") => return Ok(rendered(String::new(), "", "djvu", false)),
+        Some("djvu" | "djvutext") => return Ok(rendered(String::new(), "", books::djvu_type(&p).unwrap_or("djvu"), false)),
         Some("latexpdf") => return Ok(rendered(String::new(), "", "latexpdf", false)),
         Some("word") => return Ok(rendered(String::new(), "", "word", false)),
         _ => {}
@@ -231,7 +231,10 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
             if starts_with(b"{\\rtf") { "rtf" } else { "word" }
         }
         "odt" | "ott" => "word",
-        "djvu" | "djv" if starts_with(books::DJVU_MAGIC) => "djvu",
+        "djvu" | "djv" => match books::djvu_type(p) {
+            Some(kind) => kind,
+            None => return None,
+        },
         "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" | "parquet" | "orc" | "avro" => "table",
         "db" | "db3" | "sqlite" | "sqlite3" if starts_with(tables::SQLITE_MAGIC) => "table",
         "csv" | "tsv" => "csv",
@@ -299,10 +302,10 @@ async fn read_document(path: String, convert: Option<String>) -> Result<tauri::i
     .await
 }
 
-/// What can be read of a DVI file that cannot be shown.
+/// The text in a file that its viewer cannot show; empty if there is none.
 #[tauri::command]
-async fn dvi_text(path: String) -> Result<String, String> {
-    Ok(books::dvi_text(&std::fs::read(&path).map_err(|e| e.to_string())?))
+async fn found_text(path: String) -> Result<String, String> {
+    blocking(move || books::found_text(Path::new(&path))).await
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
@@ -2403,7 +2406,7 @@ fn main() {
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
             text_metrics, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
             file_stamp, save_document, backup_text, backup_file, read_rtf, parse_rtf, read_document,
-            comic_pages, comic_page, dvi_text, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
+            comic_pages, comic_page, found_text, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
             word_graph_data, index_vault_words, delta_index_vault_words, word_graph_notes,
             commands::file_ops::duplicate_file, commands::file_ops::create_markdown_note,
             commands::preview::get_file_preview,

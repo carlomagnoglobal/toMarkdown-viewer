@@ -546,7 +546,7 @@ function htmlToRtf(root, head) {
 }
 
 // ---- Readers ----
-const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'latexpdf', 'word', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media'];
+const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media'];
 let viewer = null; // { close, next?, prev?, bar } of the reader on screen
 function closeViewer() {
   try { viewer?.close?.(); } catch (e) { console.warn(e); }
@@ -568,18 +568,22 @@ async function openViewer(kind, path) {
   const current = () => viewer === mine;
   if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${['word', 'latexpdf', 'djvu'].includes(kind) ? 'Converting' : 'Opening'}…</div>`;
   try {
-    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia }[kind];
+    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia }[kind];
     await open(path, mine, current, kind);
     if (current()) renderDocBar();
   } catch (e) {
-    const text = kind === 'dvi' ? await invoke('dvi_text', { path }).catch(() => '') : '';
+    // Not for formats that are text themselves, or when a program is missing.
+    const text = ['pdf', 'postscript', 'latexpdf', 'ebook', 'html', 'csv'].includes(kind) || /not installed/.test(e) ? ''
+      : await invoke('found_text', { path }).catch(() => '');
     if (!current()) return;
     closeViewer();
     viewerWrap.innerHTML = `<div class="viewer-note"><p></p><div class="binary-actions"><button>Open in default app</button><button>View as hex</button></div></div>`;
-    viewerWrap.querySelector('p').textContent = `This file could not be opened: ${e?.message || e}`;
+    viewerWrap.querySelector('p').textContent = /^This .* file is damaged/.test(e) ? String(e) : `This file could not be opened: ${e?.message || e}`;
     if (text) {
       viewerWrap.firstChild.classList.add('with-text');
-      if (/damaged/.test(e)) viewerWrap.querySelector('p').textContent = 'This DVI file is damaged, so its pages cannot be shown.';
+      const name = typeKey(path).toUpperCase();
+      viewerWrap.querySelector('p').textContent = kind === 'dvi' ? 'This DVI file is damaged, so its pages cannot be shown.'
+        : `This is not a real ${name} file. It has the name of one, but it only contains text.`;
       const found = document.createElement('div');
       found.className = 'found-text';
       found.innerHTML = '<p>This is the text found in it:</p><pre></pre>';
@@ -715,6 +719,79 @@ async function openMedia(path, me, current) {
   box.className = 'media-view';
   box.append(player);
   viewerWrap.replaceChildren(box);
+}
+
+// DjVu-XML has the text of a document, and often where each word stands.
+async function openDjvuText(path, me, current) {
+  const doc = new DOMParser().parseFromString(await invoke('read_source', { path }), 'application/xml');
+  const objects = [...doc.querySelectorAll('OBJECT')];
+  if (!current()) return;
+  if (!objects.length) throw new Error('It has no pages, or its XML has a mistake');
+  const list = document.createElement('div');
+  list.className = 'djvu-text';
+  list.tabIndex = 0;
+  const note = document.createElement('p');
+  note.className = 'djvu-note';
+  const source = (objects[0].getAttribute('data') || '').split('/').pop();
+  note.textContent = 'This file has only the text of a DjVu document, without its page images.' + (source ? ` The images are in “${source}”.` : '');
+  const box = (el) => { // left, top, right, bottom
+    const own = el.getAttribute('coords');
+    const all = (own ? [own] : [...el.querySelectorAll('CHARACTER[coords]')].map(c => c.getAttribute('coords'))).map(c => c.split(',').map(Number)).filter(c => c.length >= 4 && c.every(Number.isFinite));
+    return all.length ? [Math.min(...all.map(c => c[0])), Math.min(...all.map(c => Math.min(c[1], c[3]))), Math.max(...all.map(c => c[2])), Math.max(...all.map(c => Math.max(c[1], c[3])))] : null;
+  };
+  const SVG = 'http://www.w3.org/2000/svg';
+  const pages = objects.map((object, i) => {
+    const page = document.createElement('section');
+    page.setAttribute('aria-label', `Page ${i + 1}`);
+    const width = +object.getAttribute('width'), height = +object.getAttribute('height');
+    const lines = [...object.querySelectorAll('LINE')].map(line => ({ line, words: [...line.querySelectorAll('WORD')].map(w => ({ text: w.textContent.trim(), at: box(w) })).filter(w => w.text) })).filter(l => l.words.length);
+    if (width > 0 && height > 0 && lines.length && lines.every(l => l.words.every(w => w.at))) {
+      const svg = document.createElementNS(SVG, 'svg');
+      svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      for (const { words } of lines) {
+        const bottoms = words.map(w => w.at[3]).sort((a, b) => a - b), base = bottoms[bottoms.length >> 1];
+        const size = (Math.max(...words.map(w => w.at[3])) - Math.min(...words.map(w => w.at[1]))) * 1.05;
+        for (const { text, at } of words) {
+          const t = document.createElementNS(SVG, 'text');
+          t.setAttribute('x', at[0]);
+          t.setAttribute('y', base);
+          t.setAttribute('font-size', Math.max(1, size));
+          t.setAttribute('textLength', Math.max(1, at[2] - at[0]));
+          t.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+          t.textContent = text;
+          svg.append(t, ' ');
+        }
+        svg.append('\n');
+      }
+      page.append(svg);
+      page.style.aspectRatio = `${width} / ${height}`;
+    } else {
+      page.className = 'flow';
+      const blocks = [...object.querySelectorAll('PARAGRAPH')];
+      for (const block of blocks.length ? blocks : [object]) {
+        const p = document.createElement('p'), inside = lines.filter(l => block.contains(l.line));
+        p.textContent = (inside.length ? inside.map(l => l.words.map(w => w.text).join(' ')).join('\n') : block.textContent.trim());
+        if (p.textContent) page.append(p);
+      }
+      if (!page.childNodes.length) page.innerHTML = '<p class="djvu-note">This page has no text</p>';
+    }
+    return page;
+  });
+  list.append(note, ...pages);
+  viewerWrap.replaceChildren(list);
+  let page = 1;
+  const show = (n) => { page = n; setPosition(path, n); showPosition(n, pages.length); };
+  Object.assign(me, {
+    pages: pages.length, page: () => page, find: findInDocument, source: () => openAs('xml'),
+    go: (n) => { n = Math.max(1, Math.min(pages.length, n)); list.scrollTop = n === 1 ? 0 : pages[n - 1].offsetTop - 12; show(n); },
+  });
+  const last = getPosition(path);
+  if (last > 1) me.go(last);
+  list.addEventListener('scroll', () => {
+    const middle = list.scrollTop + list.clientHeight / 2;
+    const at = pages.findLastIndex(p => p.offsetTop <= middle);
+    if (at + 1 !== page && at >= 0) show(at + 1);
+  }, { passive: true });
 }
 
 async function openPreview(path, me, current) {
@@ -1166,6 +1243,7 @@ const BARS = {
   // XML Notepad: tree and source are tabs at the bottom.
   xml: () => [[
     typeKey(currentFile) === 'svg' && ['View picture', 'Show the drawing', () => openAs('image')],
+    ['djvu', 'djv'].includes(typeKey(currentFile)) && ['View pages', 'Show the text as pages', () => openAs('djvu')],
     ['New', 'New XML document', () => newDocument('xml')], ...textStart(), '|',
     ['&lt;/&gt; Element', 'Insert an element, or put one around the selection', inEditor(xmlElement)], ['@ Attribute', 'Insert an attribute in the tag at the cursor', inEditor(xmlAttribute)],
     ['Comment', 'Insert a comment, or make the selection one', inEditor(() => mdWrap('<!-- ', ' -->'))], ['CDATA', 'Insert a CDATA section', inEditor(() => mdWrap('<![CDATA[', ']]>'))], '|',
@@ -1218,6 +1296,7 @@ const BARS = {
     if (v.toggleFlow && !v.fixed) items.push([v.flow() === 'scrolled' ? 'Pages' : 'Scroll', 'Switch between pages and continuous scrolling', v.toggleFlow]);
     if (v.find) items.push(docKind === 'csv' || docKind === 'table' ? ['Filter', 'Show only rows with a text', v.find] : ['Find', 'Find text', v.find]);
     if (v.filtered?.()) items.push(['Show all', 'Remove the filter', v.clearFilter]);
+    if (v.source) items.push(['XML source', 'Show the XML of this file', v.source]);
     if (v.extract) items.push(['Extract all', 'Unpack into a new folder next to the archive', v.extract]);
     if (v.note) { const note = document.createElement('span'); note.className = 'page-label'; note.textContent = v.note; items.push(note); }
     if (['pdf', 'epub', 'docx', 'xlsx', 'ods', 'csv', 'tsv'].includes(typeKey(currentFile))) items.push('|', ['Convert to Markdown', 'Save the text as a Markdown note', (e) => convertFile(currentFile, e.currentTarget)]);

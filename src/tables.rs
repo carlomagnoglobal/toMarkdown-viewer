@@ -296,7 +296,7 @@ fn sqlite(path: &Path, page: &Page) -> Result<Table, String> {
 fn parquet(path: &Path, page: &Page) -> Result<Table, String> {
     use parquet::file::reader::{FileReader, SerializedFileReader};
     use parquet::record::Field;
-    let fail = |e: parquet::errors::ParquetError| format!("This Parquet file cannot be read: {e}");
+    let fail = |e: parquet::errors::ParquetError| format!("This Parquet file is damaged or incomplete ({e})");
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let reader = SerializedFileReader::new(file).map_err(fail)?;
     let columns = reader.metadata().file_metadata().schema().get_fields().iter().take(MAX_COLUMNS).map(|field| {
@@ -369,7 +369,7 @@ fn time_text(time: Option<chrono::DateTime<chrono::Utc>>) -> String {
 fn orc(path: &Path, page: &Page) -> Result<Table, String> {
     use arrow::util::display::{ArrayFormatter, FormatOptions};
     use orc_rust::arrow_reader::ArrowReaderBuilder;
-    let fail = |e: &dyn std::fmt::Display| format!("This ORC file cannot be read: {e}");
+    let fail = |e: &dyn std::fmt::Display| format!("This ORC file is damaged or incomplete ({e})");
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let builder = ArrowReaderBuilder::try_new(file).map_err(|e| fail(&e))?;
     let schema = builder.schema();
@@ -465,7 +465,7 @@ fn avro(path: &Path, page: &Page) -> Result<Table, String> {
             nested => serde_json::Value::try_from(nested.clone()).map_or_else(|_| format!("{nested:?}"), |v| v.to_string()),
         })
     }
-    let fail = |e: apache_avro::Error| format!("This Avro file cannot be read: {e}");
+    let fail = |e: apache_avro::Error| format!("This Avro file is damaged or incomplete ({e})");
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let reader = Reader::new(std::io::BufReader::new(file)).map_err(fail)?;
     let schema = reader.writer_schema().clone();
