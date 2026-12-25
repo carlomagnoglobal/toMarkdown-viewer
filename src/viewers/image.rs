@@ -128,7 +128,17 @@ impl FileViewer for ImageViewer {
 
         // Encode as base64
         let encoded = base64_encode(&image_data);
-        let data_url = format!("data:image/{};base64,{}", self.format.to_lowercase(), encoded);
+        let subtype = match self.format.to_lowercase() {
+            f if f == "svg" => "svg+xml".to_string(),
+            f => f,
+        };
+        // Drawings have no size in pixels.
+        let dimensions = if self.width > 0 {
+            format!("<div><strong>Dimensions:</strong> {} × {} px</div>", self.width, self.height)
+        } else {
+            String::new()
+        };
+        let data_url = format!("data:image/{subtype};base64,{encoded}");
 
         // Format file size nicely
         let file_size_display = if self.file_size > 1024 * 1024 {
@@ -146,14 +156,13 @@ impl FileViewer for ImageViewer {
     <img class="image-viewer-img" src="{}" alt="Image preview" />
     <div class="image-viewer-meta">
         <div><strong>Format:</strong> {}</div>
-        <div><strong>Dimensions:</strong> {} × {} px</div>
+        {}
         <div><strong>File Size:</strong> {}</div>
     </div>
 </div>"#,
             data_url,
             self.format.to_uppercase(),
-            self.width,
-            self.height,
+            dimensions,
             file_size_display
         );
         Ok(html)

@@ -18,6 +18,7 @@ use to_markdown_mcp::pipeline::convert_any_to_markdown;
 
 mod clipboard_ops;
 mod books;
+mod tables;
 mod config;
 mod export;
 mod file_types;
@@ -101,7 +102,8 @@ struct Rendered {
     chars: usize,
     read_minutes: usize,
     /// "markdown", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
-    /// "comic", "pdf", "postscript", "dvi", "latexpdf" or "word".
+    /// "comic", "pdf", "postscript", "dvi", "djvu", "latexpdf", "word", "table",
+    /// "csv", "zip" or "media".
     kind: &'static str,
     /// Whether the source can be edited and saved without losing data.
     editable: bool,
@@ -153,12 +155,20 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
             let (source, utf8) = read_text_lossless(&p)?;
             return Ok(rendered(String::new(), &source, "html", can_edit && utf8));
         }
+        Some("csv") => {
+            let (source, utf8) = read_text_lossless(&p)?;
+            return Ok(rendered(String::new(), &source, "csv", can_edit && utf8));
+        }
         // The frontend loads these itself.
+        Some("table") => return Ok(rendered(String::new(), "", "table", false)),
+        Some("zip") => return Ok(rendered(String::new(), "", "zip", false)),
+        Some("media") => return Ok(rendered(String::new(), "", "media", false)),
         Some("ebook") => return Ok(rendered(String::new(), "", "ebook", false)),
         Some("comic") => return Ok(rendered(String::new(), "", "comic", false)),
         Some("pdf") => return Ok(rendered(String::new(), "", "pdf", false)),
         Some("postscript") => return Ok(rendered(String::new(), "", "postscript", false)),
         Some("dvi") => return Ok(rendered(String::new(), "", "dvi", false)),
+        Some("djvu") => return Ok(rendered(String::new(), "", "djvu", false)),
         Some("latexpdf") => return Ok(rendered(String::new(), "", "latexpdf", false)),
         Some("word") => return Ok(rendered(String::new(), "", "word", false)),
         _ => {}
@@ -207,19 +217,30 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
 /// code, image or hex, depending on its content.
 fn behavior_of(p: &Path) -> Option<&'static str> {
     use std::io::Read;
+    let starts_with = |magic: &[u8]| {
+        let mut start = Vec::new();
+        let _ = std::fs::File::open(p).and_then(|f| f.take(magic.len() as u64).read_to_end(&mut start));
+        start == magic
+    };
     Some(match file_types::extension_of(p).as_str() {
         "rtf" => "rtf",
         // Web archives hold a page; the frontend takes it out.
         "html" | "htm" | "xhtml" | "mht" | "mhtm" | "mhtml" => "html",
         // Many programs save RTF under Word's names.
         "doc" | "docx" | "docm" | "dot" | "dotx" | "dotm" => {
-            let mut start = Vec::new();
-            let _ = std::fs::File::open(p).and_then(|f| f.take(5).read_to_end(&mut start));
-            if start == b"{\\rtf" { "rtf" } else { "word" }
+            if starts_with(b"{\\rtf") { "rtf" } else { "word" }
         }
+        "odt" | "ott" => "word",
+        "djvu" | "djv" if starts_with(books::DJVU_MAGIC) => "djvu",
+        "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" | "parquet" => "table",
+        "db" | "db3" | "sqlite" | "sqlite3" if starts_with(tables::SQLITE_MAGIC) => "table",
+        "csv" | "tsv" => "csv",
+        "zip" | "jar" => "zip",
+        "mp4" | "m4v" | "mov" | "webm" | "mkv" | "mp3" | "m4a" | "aac" | "ogg" | "opus" | "flac" | "wav" => "media",
         "dvi" => "dvi",
+        "svg" => "image",
         "epub" | "kepub" | "azw" | "azw3" | "azw4" | "kfx" | "mobi" | "prc" | "fb2" | "fbz" => "ebook",
-        "cbz" | "cbr" => "comic",
+        "cbz" | "cbr" | "cb7" | "cbt" => "comic",
         "pdf" => "pdf",
         "ps" | "eps" => "postscript",
         _ => return None,
@@ -269,12 +290,45 @@ async fn read_document(path: String, convert: Option<String>) -> Result<tauri::i
             Some("postscript") => books::postscript_to_pdf(p),
             Some("dvi") => books::dvi_to_pdf(p),
             Some("latexpdf") => books::latex_to_pdf(p),
-            Some("word") => books::word_to_pdf(p),
+            Some("word") => books::office_to_pdf(p),
+            Some("djvu") => books::djvu_to_pdf(p),
             Some("ebook") => books::ebook_to_epub(p),
             _ => std::fs::read(p).map_err(|e| e.to_string()),
         }
     })
     .await
+}
+
+/// What can be read of a DVI file that cannot be shown.
+#[tauri::command]
+async fn dvi_text(path: String) -> Result<String, String> {
+    Ok(books::dvi_text(&std::fs::read(&path).map_err(|e| e.to_string())?))
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
+}
+
+/// A page of rows of a spreadsheet, CSV file, database or Parquet file.
+#[tauri::command]
+async fn read_table(path: String, sheet: usize, offset: u64, limit: u64, filter: String) -> Result<tables::Table, String> {
+    let page = tables::Page { sheet, offset, limit: limit.min(5000), filter: filter.to_lowercase() };
+    blocking(move || tables::read(Path::new(&path), &page)).await
+}
+
+#[tauri::command]
+async fn zip_entries(path: String) -> Result<Vec<tables::Entry>, String> {
+    blocking(move || tables::zip_entries(Path::new(&path))).await
+}
+
+#[tauri::command]
+async fn zip_view(path: String, index: usize) -> Result<PathBuf, String> {
+    blocking(move || tables::zip_view(Path::new(&path), index)).await
+}
+
+#[tauri::command]
+async fn zip_extract(path: String) -> Result<PathBuf, String> {
+    blocking(move || tables::zip_extract(Path::new(&path))).await
 }
 
 #[tauri::command]
@@ -2349,7 +2403,7 @@ fn main() {
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
             text_metrics, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
             file_stamp, save_document, backup_text, backup_file, read_rtf, parse_rtf, read_document,
-            comic_pages, comic_page, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
+            comic_pages, comic_page, dvi_text, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
             word_graph_data, index_vault_words, delta_index_vault_words, word_graph_notes,
             commands::file_ops::duplicate_file, commands::file_ops::create_markdown_note,
             commands::preview::get_file_preview,
@@ -2524,7 +2578,7 @@ mod tests {
             let r = open_file(p.display().to_string(), None, open_as.map(String::from));
             tauri::async_runtime::block_on(r).unwrap()
         };
-        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.cbr", "comic"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code")] {
+        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ott", "word"), ("a.svg", "image"), ("a.xlsx", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code")] {
             assert_eq!(open(name, b"x", None).kind, kind, "{name}");
         }
         let rtf = open("a.rtf", br"{\rtf1 one two\par}", None);
@@ -2555,7 +2609,7 @@ mod tests {
             std::fs::write(&p, bytes).unwrap();
             tauri::async_runtime::block_on(open_file(p.display().to_string(), None, None)).unwrap()
         };
-        for name in ["Jenkinsfile", "a.service", "LICENSE", "a.csv", "a.ts", "a.toml"] {
+        for name in ["Jenkinsfile", "a.service", "LICENSE", "a.log", "a.ts", "a.toml"] {
             let r = open(name, b"text <b>&\n");
             assert_eq!((r.kind, r.editable), ("code", true), "{name}");
             assert!(!r.html.contains("<b>"), "{name}");

@@ -12,27 +12,35 @@ const htmlTabs = document.getElementById('html-tabs');
 // ---- File types: how each extension opens ----
 const BEHAVIORS = {
   auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX',
-  html: 'Web page', rtf: 'Rich text document', word: 'Word document', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)',
+  html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'CSV table',
+  table: 'Spreadsheet or database', zip: 'ZIP archive', media: 'Video or audio',
   ebook: 'E-book', comic: 'Comic book', image: 'Image', hex: 'Binary (hex)', external: 'Default app of the system',
 };
 const KNOWN_TYPES = {
-  markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo', 'csv', 'tsv'],
+  markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv'],
+  table: ['xlsx', 'xlsm', 'xlsb', 'xls', 'ods', 'parquet', 'sqlite', 'sqlite3', 'db', 'db3'], zip: ['zip', 'jar'],
+  media: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'flac', 'wav'],
   code: ('py js mjs cjs ts tsx jsx c h cpp cc cxx hpp cs java kt kts scala go rs swift rb php pl lua r jl dart ex exs erl hs clj lisp el '
     + 'sh bash zsh fish ps1 bat cmd sql pkb pks pls json jsonc yaml yml toml ini cfg conf env properties css scss less vue svelte '
     + 'gradle groovy cmake makefile dockerfile jenkinsfile tf proto graphql vb vbs asm diff patch').split(' '),
   xml: ['xml', 'xsd', 'xsl', 'xslt', 'rss', 'atom', 'wsdl', 'plist', 'xaml', 'csproj', 'pom', 'kml', 'gpx'],
   latex: ['tex', 'cls', 'sty', 'bib', 'bst', 'ltx', 'dtx'],
-  html: ['html', 'htm', 'xhtml', 'mht', 'mhtm', 'mhtml'], rtf: ['rtf'], word: ['doc', 'docx', 'docm', 'dot', 'dotx', 'dotm'],
-  pdf: ['pdf'], postscript: ['ps', 'eps'], dvi: ['dvi'], ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2'],
-  comic: ['cbz', 'cbr'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'],
+  html: ['html', 'htm', 'xhtml', 'mht', 'mhtm', 'mhtml'], rtf: ['rtf'], word: ['doc', 'docx', 'docm', 'dot', 'dotx', 'dotm', 'odt', 'ott'],
+  pdf: ['pdf'], postscript: ['ps', 'eps'], dvi: ['dvi'], djvu: ['djvu', 'djv'], ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2'],
+  comic: ['cbz', 'cbr', 'cb7', 'cbt'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'],
 };
 const knownType = (ext) => Object.keys(KNOWN_TYPES).find(b => KNOWN_TYPES[b].includes(ext));
+const TEXT_KINDS = ['text', 'xml', 'latex', 'code'];
+let docSize = 0;
+let docIsXml = false; // XML by its content
 let docBehavior = 'auto'; // how the open document was opened
 // 'text', 'xml', 'latex' or 'code' for documents shown as text.
 function textKind() {
+  if (docKind === 'csv') return 'text';
   if (docKind !== 'code') return null;
-  const type = docBehavior === 'auto' ? knownType(typeKey(currentFile)) : docBehavior;
-  return ['text', 'xml', 'latex'].includes(type) ? type : 'code';
+  let type = docBehavior === 'auto' ? knownType(typeKey(currentFile)) : docBehavior;
+  if (docIsXml && !TEXT_KINDS.includes(type)) type = 'xml'; // such as the text layer of a DjVu file
+  return TEXT_KINDS.includes(type) ? type : 'code';
 }
 const isMht = () => docKind === 'html' && /^mht(m|ml)?$/.test(typeKey(currentFile));
 // "a.kepub.epub" → "epub"; files without extension go by name.
@@ -538,7 +546,7 @@ function htmlToRtf(root, head) {
 }
 
 // ---- Readers ----
-const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'latexpdf', 'word', 'ebook', 'comic', 'html'];
+const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'latexpdf', 'word', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media'];
 let viewer = null; // { close, next?, prev?, bar } of the reader on screen
 function closeViewer() {
   try { viewer?.close?.(); } catch (e) { console.warn(e); }
@@ -558,21 +566,155 @@ async function openViewer(kind, path) {
   closeViewer();
   const mine = viewer = { close() {} };
   const current = () => viewer === mine;
-  if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${kind === 'word' || kind === 'latexpdf' ? 'Converting' : 'Opening'}…</div>`;
+  if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${['word', 'latexpdf', 'djvu'].includes(kind) ? 'Converting' : 'Opening'}…</div>`;
   try {
-    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview }[kind];
+    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia }[kind];
     await open(path, mine, current, kind);
     if (current()) renderDocBar();
   } catch (e) {
+    const text = kind === 'dvi' ? await invoke('dvi_text', { path }).catch(() => '') : '';
     if (!current()) return;
     closeViewer();
     viewerWrap.innerHTML = `<div class="viewer-note"><p></p><div class="binary-actions"><button>Open in default app</button><button>View as hex</button></div></div>`;
     viewerWrap.querySelector('p').textContent = `This file could not be opened: ${e?.message || e}`;
+    if (text) {
+      viewerWrap.firstChild.classList.add('with-text');
+      if (/damaged/.test(e)) viewerWrap.querySelector('p').textContent = 'This DVI file is damaged, so its pages cannot be shown.';
+      const found = document.createElement('div');
+      found.className = 'found-text';
+      found.innerHTML = '<p>This is the text found in it:</p><pre></pre>';
+      found.lastChild.textContent = text;
+      viewerWrap.append(found);
+    }
     const [app, hex] = viewerWrap.querySelectorAll('button');
     app.onclick = () => invoke('open_external', { path }).catch(err => showError(String(err)));
     hex.onclick = () => { openOnceAs.set(path, 'hex'); openFile(path, false); };
     renderDocBar();
   }
+}
+
+// Rows come a page at a time, so large files open quickly.
+const TABLE_PAGE = 500;
+async function openTable(path, me, current) {
+  let { sheet = 0, page = 1 } = getPosition(path) || {}, filter = '', asked = 0;
+  const box = document.createElement('div');
+  box.className = 'table-view';
+  box.innerHTML = '<div class="table-scroll" tabindex="0"><table><thead></thead><tbody></tbody></table></div><div class="sheet-tabs" role="tablist"></div>';
+  const [scroll, tabsBox] = box.children, [head, body] = scroll.firstChild.children;
+  const load = async () => {
+    const mine = ++asked;
+    const read = () => invoke('read_table', { path, sheet, offset: (page - 1) * TABLE_PAGE, limit: TABLE_PAGE, filter });
+    let t = await read();
+    if (!t.rows.length && t.total && page > 1) { page = Math.ceil(t.total / TABLE_PAGE); t = await read(); } // now shorter
+    if (!current() || mine !== asked) return;
+    sheet = t.sheet;
+    const row = (tag, first, cells) => {
+      const tr = document.createElement('tr'), number = document.createElement('th');
+      number.textContent = first;
+      tr.append(number, ...cells.map(c => {
+        const el = document.createElement(tag);
+        if (tag === 'th') {
+          el.textContent = c.name;
+          if (c.kind) { const kind = document.createElement('small'); kind.textContent = c.kind; el.append(kind); }
+        } else if (c === null) { if (t.sheets.length && docKind === 'table' && t.columns.some(k => k.kind)) { el.textContent = 'NULL'; el.className = 'null'; } }
+        else {
+          el.textContent = c;
+          if (/^-?\d[\d.,\s]*%?$/.test(c)) el.className = 'number';
+          if (c.length > 40) el.title = c;
+        }
+        return el;
+      }));
+      return tr;
+    };
+    head.replaceChildren(row('th', '', t.columns));
+    body.replaceChildren(...t.rows.map(([n, cells]) => row('td', n, cells)));
+    if (!t.rows.length) body.innerHTML = `<tr><td class="null" colspan="${t.columns.length + 1}">${filter ? 'No row has this text' : 'No rows'}</td></tr>`;
+    tabsBox.replaceChildren(...t.sheets.map((name, i) => {
+      const b = document.createElement('button');
+      b.textContent = name;
+      b.setAttribute('role', 'tab');
+      b.classList.toggle('active', i === sheet);
+      b.onclick = () => { sheet = i; page = 1; show(); };
+      return b;
+    }));
+    tabsBox.hidden = !t.sheets.length;
+    scroll.scrollTop = 0;
+    me.pages = Math.max(1, Math.ceil(t.total / TABLE_PAGE));
+    me.note = `${t.total.toLocaleString()} ${filter ? 'matching rows' : t.total === 1 ? 'row' : 'rows'}`;
+    setPosition(path, { sheet, page });
+    renderDocBar();
+  };
+  const show = () => load().catch(e => showError(String(e)));
+  await load();
+  if (!current()) return;
+  viewerWrap.replaceChildren(box);
+  Object.assign(me, {
+    page: () => page,
+    go: (n) => { page = Math.max(1, Math.min(me.pages, n)); return show(); },
+    find: async () => {
+      const text = await ask('Show only rows with this text', { value: filter });
+      if (!text) return;
+      filter = text;
+      page = 1;
+      await show();
+    },
+    clearFilter: () => { filter = ''; page = 1; return show(); },
+    filtered: () => !!filter,
+  });
+}
+
+async function openZip(path, me, current) {
+  const entries = await invoke('zip_entries', { path });
+  if (!current()) return;
+  const box = document.createElement('div');
+  box.className = 'table-view';
+  box.innerHTML = '<div class="table-scroll"><table class="zip"><thead><tr><th>Name</th><th>Size</th><th>Packed</th><th>Modified</th></tr></thead><tbody></tbody></table></div>';
+  box.querySelector('tbody').append(...entries.map((e, i) => ({ ...e, i })).filter(e => !e.dir).map(e => {
+    const tr = document.createElement('tr'), open = document.createElement('button');
+    open.textContent = e.name;
+    open.title = e.encrypted ? 'Protected with a password' : 'Open a read-only copy';
+    open.disabled = e.encrypted;
+    open.onclick = async () => { try { await openInNewTab(await invoke('zip_view', { path, index: e.i })); } catch (err) { showError(String(err)); } };
+    const cells = ['', formatFileSize(e.size), formatFileSize(e.packed), e.modified].map(text => { const td = document.createElement('td'); td.textContent = text; return td; });
+    cells[0].append(open);
+    tr.append(...cells);
+    return tr;
+  }));
+  viewerWrap.replaceChildren(box);
+  const files = entries.filter(e => !e.dir);
+  me.note = `${files.length.toLocaleString()} ${files.length === 1 ? 'file' : 'files'}, ${formatFileSize(files.reduce((sum, e) => sum + e.size, 0))}`;
+  me.extract = async () => {
+    try {
+      const folder = await invoke('zip_extract', { path });
+      toast('Extracted to ' + folder);
+      await refreshTree();
+    } catch (e) { showError(String(e)); }
+  };
+}
+
+const AUDIO_TYPES = ['mp3', 'm4a', 'aac', 'ogg', 'opus', 'flac', 'wav'];
+const MEDIA_TYPES = { m4a: 'audio/mp4', mp3: 'audio/mpeg', opus: 'audio/ogg', mov: 'video/quicktime', m4v: 'video/mp4', mkv: 'video/x-matroska' };
+async function openMedia(path, me, current) {
+  const type = typeKey(path), kind = AUDIO_TYPES.includes(type) ? 'audio' : 'video';
+  // WebKitGTK cannot stream from the app's own addresses, so files are loaded.
+  if (docSize > 1 << 30) throw new Error('It is too large to play here. Use the default app');
+  const url = URL.createObjectURL(new Blob([await invoke('read_document', { path, convert: null })], { type: MEDIA_TYPES[type] || `${kind}/${type}` }));
+  if (!current()) { URL.revokeObjectURL(url); return; }
+  const player = document.createElement(kind);
+  player.controls = true;
+  me.close = () => { player.pause(); player.removeAttribute('src'); player.load(); URL.revokeObjectURL(url); };
+  await new Promise((done, fail) => {
+    player.onloadedmetadata = done;
+    player.onerror = () => fail(new Error('It is damaged, or this system has no codec for it'));
+    setTimeout(() => fail(new Error('It could not be played')), 15000);
+    player.src = url;
+  });
+  if (!current()) return;
+  player.onerror = null;
+  const box = document.createElement('div');
+  box.className = 'media-view';
+  box.append(player);
+  viewerWrap.replaceChildren(box);
 }
 
 async function openPreview(path, me, current) {
@@ -1023,6 +1165,7 @@ const BARS = {
   ]],
   // XML Notepad: tree and source are tabs at the bottom.
   xml: () => [[
+    typeKey(currentFile) === 'svg' && ['View picture', 'Show the drawing', () => openAs('image')],
     ['New', 'New XML document', () => newDocument('xml')], ...textStart(), '|',
     ['&lt;/&gt; Element', 'Insert an element, or put one around the selection', inEditor(xmlElement)], ['@ Attribute', 'Insert an attribute in the tag at the cursor', inEditor(xmlAttribute)],
     ['Comment', 'Insert a comment, or make the selection one', inEditor(() => mdWrap('<!-- ', ' -->'))], ['CDATA', 'Insert a CDATA section', inEditor(() => mdWrap('<![CDATA[', ']]>'))], '|',
@@ -1035,7 +1178,7 @@ const BARS = {
     ['$x$', 'Formula in the text', inEditor(() => mdWrap('$'))], ['∑', 'Formula on its own line', inEditor(() => mdWrap('\\[\n  ', '\n\\]'))],
     barMenu('Insert', 'Insert a block', () => LATEX_BLOCKS.map(([label, before, after]) => ({ label, run: inEditor(() => mdWrap(before, after)) }))),
     ['%', 'Comment or uncomment lines', inEditor(codeComment)], '|', outlineMenu(), ...findButtons(), wrapButton(),
-    ...(['tex', 'ltx', 'dtx'].includes(typeKey(currentFile)) ? ['|', ['View as PDF', 'Typeset the document and show it', () => { openOnceAs.set(currentFile, 'latexpdf'); openFile(currentFile, false); }]] : [])]],
+    ...(['tex', 'ltx', 'dtx'].includes(typeKey(currentFile)) ? ['|', ['View as PDF', 'Typeset the document and show it', () => openAs('latexpdf')]] : [])]],
   code: () => [[
     languageLabel(), ...textStart(), '|', outlineMenu(), ...findButtons(), '|',
     ['⇤', 'Outdent lines (Shift+Tab)', inEditor(codeOutdent)], ['⇥', 'Indent lines', inEditor(() => codeLines(l => l && codeIndent() + l))],
@@ -1045,13 +1188,15 @@ const BARS = {
     ['Trim', 'Remove spaces at the ends of lines', inEditor(() => replaceAllText(editor.value.replace(/[ \t]+$/gm, '')))],
     typeKey(currentFile) === 'json' && ['Format', 'Indent the whole file', inEditor(jsonFormat)],
     ['Copy all', 'Copy the whole file', copyAll], wrapButton()]],
+  picture: () => [[['Edit source', 'Edit the drawing as XML', () => openAs('xml')], ['Duplicate', 'Duplicate this file', () => duplicateFile()], DEFAULT_APP]],
   readCode: () => [[
     docEditable && ['Edit', 'Edit this file (Ctrl+E)', () => setViewMode('live')],
     ['Copy all', 'Copy the whole file', copyAll],
     ['Find', 'Find text', findInDocument], ['Duplicate', 'Duplicate this file', () => duplicateFile()], DEFAULT_APP]],
   viewer: () => {
     const v = viewer || {};
-    const items = docKind === 'latexpdf' ? [['Back to source', 'Show the LaTeX source', () => openFile(currentFile, false)], '|'] : [];
+    if (docKind === 'csv' && docEditable) v.edit = () => setViewMode('split');
+    const items = v.edit ? [['Edit', `Edit the text (${MOD}+E)`, v.edit], '|'] : docKind === 'latexpdf' ? [['Back to source', 'Show the LaTeX source', () => openFile(currentFile, false)], '|'] : [];
     if (v.go) {
       const input = document.createElement('input');
       input.className = 'page-input';
@@ -1071,8 +1216,11 @@ const BARS = {
     if (v.zoom && !v.fixed) items.push(['−', docKind === 'ebook' ? 'Smaller text' : 'Zoom out', () => v.zoom(-1)], ['+', docKind === 'ebook' ? 'Larger text' : 'Zoom in', () => v.zoom(1)]);
     if (v.fit) items.push(['Fit', 'Switch between page width and whole page', v.fit]);
     if (v.toggleFlow && !v.fixed) items.push([v.flow() === 'scrolled' ? 'Pages' : 'Scroll', 'Switch between pages and continuous scrolling', v.toggleFlow]);
-    if (v.find) items.push(['Find', 'Find text', v.find]);
-    if (['pdf', 'epub', 'docx'].includes(typeKey(currentFile))) items.push('|', ['Convert to Markdown', 'Save the text as a Markdown note', (e) => convertFile(currentFile, e.currentTarget)]);
+    if (v.find) items.push(docKind === 'csv' || docKind === 'table' ? ['Filter', 'Show only rows with a text', v.find] : ['Find', 'Find text', v.find]);
+    if (v.filtered?.()) items.push(['Show all', 'Remove the filter', v.clearFilter]);
+    if (v.extract) items.push(['Extract all', 'Unpack into a new folder next to the archive', v.extract]);
+    if (v.note) { const note = document.createElement('span'); note.className = 'page-label'; note.textContent = v.note; items.push(note); }
+    if (['pdf', 'epub', 'docx', 'xlsx', 'ods', 'csv', 'tsv'].includes(typeKey(currentFile))) items.push('|', ['Convert to Markdown', 'Save the text as a Markdown note', (e) => convertFile(currentFile, e.currentTarget)]);
     items.push('|', DEFAULT_APP);
     return [items];
   },
@@ -1110,6 +1258,7 @@ const LATEX_BLOCKS = [
   ['Figure', '\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.8\\textwidth]{', '}\n  \\caption{}\n\\end{figure}\n'],
   ['Citation', '\\cite{', '}'], ['Label', '\\label{', '}'], ['Reference', '\\ref{', '}'], ['Footnote', '\\footnote{', '}'], ['Link', '\\url{', '}'],
 ];
+const openAs = (behavior) => { openOnceAs.set(currentFile, behavior); return openFile(currentFile, false); };
 function renderDocBar() {
   let bar = null;
   if (!currentFile) bar = null;
@@ -1118,12 +1267,13 @@ function renderDocBar() {
   else if (viewMode === 'split') bar = textKind() || (docKind === 'markdown' ? 'markdown' : 'code');
   else if (docKind === 'html') bar = 'preview';
   else if (VIEWER_KINDS.includes(docKind)) bar = 'viewer';
+  else if (docKind === 'image' && typeKey(currentFile) === 'svg') bar = 'picture';
   else if (docKind === 'code' && docEditable) bar = textKind();
   else if (['code', 'canvas', 'rtf'].includes(docKind)) bar = 'readCode';
   docBar.hidden = !bar;
   docBar.dataset.bar = bar || '';
   docBar.replaceChildren(...(bar ? BARS[bar]().map(barRow) : []));
-  const views = !currentFile ? null : docKind === 'html' ? DOC_VIEWS.html : textKind() === 'xml' ? DOC_VIEWS.xml : null;
+  const views = !currentFile ? null : DOC_VIEWS[docKind] ? DOC_VIEWS[docKind] : textKind() === 'xml' ? DOC_VIEWS.xml : null;
   htmlTabs.hidden = !views;
   htmlTabs.replaceChildren(...(views || []).map(([mode, label, title]) => {
     const b = document.createElement('button');
@@ -1143,6 +1293,7 @@ function renderDocBar() {
 htmlTabs.addEventListener('click', (e) => { if (e.target.dataset.mode) setViewMode(e.target.dataset.mode); });
 const DOC_VIEWS = {
   html: [['rich', 'Normal', 'Edit the page as it looks'], ['split', 'HTML', 'Edit the HTML source'], ['read', 'Preview', 'See the finished page']],
+  csv: [['read', 'Table', 'See the rows and columns'], ['split', 'Text', 'Edit the text']],
   xml: [['read', 'Tree View', 'See the document as a tree'], ['split', 'XML Source', 'Edit the XML source']],
 };
 function updateRichBar() {
