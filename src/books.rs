@@ -1,9 +1,11 @@
 //! Files the readers in `ui/js/documents.js` need help with: comic archives
-//! (CBZ, CBR), and formats converted by an installed program (PostScript, KFX).
+//! (CBZ, CBR), and formats converted by an installed program (PostScript, DVI,
+//! LaTeX, Word, KFX).
 
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "svg"];
@@ -81,29 +83,57 @@ pub fn comic_page(path: &Path, name: &str) -> Result<Vec<u8>, String> {
     Err(format!("{name} is not in the archive"))
 }
 
-/// Run a converter that writes `output`, stopping it after `limit`.
-fn convert(mut command: Command, output: &Path, limit: Duration) -> Result<Vec<u8>, String> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+/// Run a program, stopping it after `limit`. Tells whether it succeeded.
+fn run(command: &mut Command, limit: Duration) -> Result<bool, String> {
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // Its own group: some of these are scripts, whose children must stop too.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
     let start = Instant::now();
-    let status = loop {
+    loop {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            break status;
+            return Ok(status.success());
         }
         if start.elapsed() > limit {
+            #[cfg(unix)]
+            let _ = Command::new("kill").args(["-KILL", "--", &format!("-{}", child.id())]).status();
             let _ = child.kill();
             let _ = child.wait();
             return Err("The conversion took too long".to_string());
         }
         std::thread::sleep(Duration::from_millis(50));
-    };
-    let result = std::fs::read(output).ok().filter(|data| status.success() && !data.is_empty());
+    }
+}
+
+const NOT_CONVERTED: &str = "The file could not be converted; it may be damaged or protected";
+
+/// Run a converter that writes `output`, stopping it after `limit`.
+fn convert(mut command: Command, output: &Path, limit: Duration) -> Result<Vec<u8>, String> {
+    let done = run(&mut command, limit);
+    let data = std::fs::read(output).ok().filter(|data| !data.is_empty());
     let _ = std::fs::remove_file(output);
-    result.ok_or_else(|| "The file could not be converted; it may be damaged or protected".to_string())
+    if done? { data.ok_or_else(|| NOT_CONVERTED.to_string()) } else { Err(NOT_CONVERTED.to_string()) }
+}
+
+/// A new private folder, removed with its contents when dropped.
+struct WorkDir(PathBuf);
+
+impl WorkDir {
+    fn new() -> Result<Self, String> {
+        let dir = std::env::temp_dir().join(format!("tomarkdown-{}", uuid::Uuid::new_v4()));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&dir).map_err(|e| e.to_string())?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn temp_output(ext: &str) -> PathBuf {
@@ -136,6 +166,71 @@ pub fn postscript_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
         .arg(format!("-sOutputFile={}", output.display()))
         .arg("-f")
         .arg(path);
+    convert(command, &output, Duration::from_secs(120))
+}
+
+pub fn dvi_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
+    let dvipdfmx = installed(&["dvipdfmx", "dvipdfmx.exe", "/Library/TeX/texbin/dvipdfmx"])
+        .ok_or("Opening DVI files needs dvipdfmx (on Ubuntu: sudo apt install texlive-binaries texlive-fonts-recommended), which is not installed")?;
+    let output = temp_output("pdf");
+    let mut command = Command::new(dvipdfmx);
+    // Pictures are looked up next to the document.
+    command.current_dir(path.parent().unwrap_or(Path::new("."))).arg("-q").arg("-o").arg(&output).arg(path);
+    convert(command, &output, Duration::from_secs(120))
+}
+
+/// Typeset a LaTeX document.
+pub fn latex_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
+    let latex = installed(&["pdflatex", "pdflatex.exe", "/Library/TeX/texbin/pdflatex"])
+        .ok_or("Showing LaTeX as PDF needs pdflatex (on Ubuntu: sudo apt install texlive-latex-recommended texlive-fonts-recommended cm-super), which is not installed")?;
+    let work = WorkDir::new()?;
+    // Twice: the second run fills in references and the contents.
+    for _ in 0..2 {
+        let mut command = Command::new(&latex);
+        command
+            .current_dir(path.parent().unwrap_or(Path::new(".")))
+            .args(["-no-shell-escape", "-interaction=nonstopmode", "-jobname=document"])
+            .arg(format!("-output-directory={}", work.0.display()))
+            .arg(path);
+        run(&mut command, Duration::from_secs(60))?;
+    }
+    // Documents with mistakes still give a PDF, only with some parts missing.
+    std::fs::read(work.0.join("document.pdf")).map_err(|_| {
+        let log = std::fs::read(work.0.join("document.log")).unwrap_or_default();
+        let log = String::from_utf8_lossy(&log);
+        let reason = log.lines().find(|l| l.starts_with('!')).unwrap_or("only complete documents can be shown as PDF");
+        format!("LaTeX: {}", reason.trim_start_matches("! "))
+    })
+}
+
+/// Word documents and templates, old and new, through LibreOffice.
+pub fn word_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
+    static OFFICE: Mutex<()> = Mutex::new(()); // one at a time per profile
+    let office = installed(&[
+        "soffice",
+        "libreoffice",
+        "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+        "C:\\Program Files\\LibreOffice\\program\\soffice.exe",
+    ])
+    .ok_or("Opening Word documents needs LibreOffice, which is not installed")?;
+    let _guard = OFFICE.lock().unwrap_or_else(|e| e.into_inner());
+    let work = WorkDir::new()?;
+    // A profile of its own: LibreOffice may be open, and the default settings
+    // never run a document's macros.
+    let profile = url::Url::from_file_path(work.0.join("profile")).map_err(|_| "Bad temporary folder")?;
+    let mut command = Command::new(office);
+    command
+        .arg(format!("-env:UserInstallation={profile}"))
+        .args(["--headless", "--norestore"]);
+    // LibreOffice does not recognize this type by itself.
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dotm")) {
+        command.arg("--infilter=MS Word 2007 XML Template");
+    }
+    command
+        .args(["--convert-to", "pdf", "--outdir"])
+        .arg(&work.0)
+        .arg(path);
+    let output = work.0.join(path.file_stem().unwrap_or_default()).with_added_extension("pdf");
     convert(command, &output, Duration::from_secs(120))
 }
 
@@ -206,6 +301,29 @@ mod tests {
             assert_eq!(comic_page(file, "p10.png").unwrap(), b"ten");
             assert!(comic_page(file, "nope").is_err());
         }
+    }
+
+    #[test]
+    fn word_documents_convert_when_libreoffice_is_installed() {
+        if installed(&["soffice"]).is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["my report v1.2.docx", "a.dotm"] {
+            let file = dir.path().join(name);
+            std::fs::write(&file, crate::export::markdown_to_docx("# Hello", "t").unwrap()).unwrap();
+            assert!(word_to_pdf(&file).unwrap().starts_with(b"%PDF"), "{name}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn slow_programs_are_stopped_with_their_children() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 77.125; true"]);
+        assert!(run(&mut command, Duration::from_millis(200)).is_err());
+        let left = Command::new("pgrep").args(["-f", "^sleep 77.125"]).output().unwrap();
+        assert!(left.stdout.is_empty());
     }
 
     #[test]

@@ -44,6 +44,7 @@ blake3 = "1"
 reqwest = { version = "0.13", features = ["stream"] }
 two-face = "0.5"
 encoding_rs = "0.8"
+url = "2"
 zip = { version = "8", default-features = false, features = ["deflate"] }
 unrar = "0.5"
 # Same version to_markdown_mcp uses, for token counts over a whole vault.

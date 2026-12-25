@@ -11,15 +11,30 @@ const htmlTabs = document.getElementById('html-tabs');
 
 // ---- File types: how each extension opens ----
 const BEHAVIORS = {
-  auto: 'Automatic', markdown: 'Markdown note', rtf: 'Rich text document', html: 'Web page', code: 'Text / code',
-  pdf: 'PDF', postscript: 'PostScript', ebook: 'E-book', comic: 'Comic book', image: 'Image',
-  hex: 'Binary (hex)', external: 'Default app of the system',
+  auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX',
+  html: 'Web page', rtf: 'Rich text document', word: 'Word document', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)',
+  ebook: 'E-book', comic: 'Comic book', image: 'Image', hex: 'Binary (hex)', external: 'Default app of the system',
 };
 const KNOWN_TYPES = {
-  markdown: ['md', 'markdown'], rtf: ['rtf'], html: ['html', 'htm', 'xhtml'], pdf: ['pdf'], postscript: ['ps', 'eps'],
-  ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2'], comic: ['cbz', 'cbr'],
-  image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'], code: ['txt', 'csv', 'json', 'xml', 'log'],
+  markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo', 'csv', 'tsv'],
+  code: ('py js mjs cjs ts tsx jsx c h cpp cc cxx hpp cs java kt kts scala go rs swift rb php pl lua r jl dart ex exs erl hs clj lisp el '
+    + 'sh bash zsh fish ps1 bat cmd sql pkb pks pls json jsonc yaml yml toml ini cfg conf env properties css scss less vue svelte '
+    + 'gradle groovy cmake makefile dockerfile jenkinsfile tf proto graphql vb vbs asm diff patch').split(' '),
+  xml: ['xml', 'xsd', 'xsl', 'xslt', 'rss', 'atom', 'wsdl', 'plist', 'xaml', 'csproj', 'pom', 'kml', 'gpx'],
+  latex: ['tex', 'cls', 'sty', 'bib', 'bst', 'ltx', 'dtx'],
+  html: ['html', 'htm', 'xhtml', 'mht', 'mhtm', 'mhtml'], rtf: ['rtf'], word: ['doc', 'docx', 'docm', 'dot', 'dotx', 'dotm'],
+  pdf: ['pdf'], postscript: ['ps', 'eps'], dvi: ['dvi'], ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2'],
+  comic: ['cbz', 'cbr'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'],
 };
+const knownType = (ext) => Object.keys(KNOWN_TYPES).find(b => KNOWN_TYPES[b].includes(ext));
+let docBehavior = 'auto'; // how the open document was opened
+// 'text', 'xml', 'latex' or 'code' for documents shown as text.
+function textKind() {
+  if (docKind !== 'code') return null;
+  const type = docBehavior === 'auto' ? knownType(typeKey(currentFile)) : docBehavior;
+  return ['text', 'xml', 'latex'].includes(type) ? type : 'code';
+}
+const isMht = () => docKind === 'html' && /^mht(m|ml)?$/.test(typeKey(currentFile));
 // "a.kepub.epub" → "epub"; files without extension go by name.
 function typeKey(path) {
   const name = path.split('/').pop().toLowerCase();
@@ -41,32 +56,41 @@ function treeTypes() {
 }
 function renderFileTypes() {
   const chosen = fileTypes(), filter = document.getElementById('types-filter').value.trim().toLowerCase().replace(/^\./, '');
-  const known = Object.entries(KNOWN_TYPES).flatMap(([b, list]) => list.map(ext => [ext, b]));
-  const automatic = new Map(known);
-  const all = [...new Set([...Object.keys(chosen), ...treeTypes(), ...automatic.keys()])]
-    .filter(t => t.includes(filter)).sort((a, b) => (b in chosen) - (a in chosen) || a.localeCompare(b)).slice(0, 300);
-  if (filter && !all.includes(filter)) all.unshift(filter);
-  document.getElementById('types-list').replaceChildren(...all.map(type => {
-    const row = document.createElement('label');
-    row.className = 'type-row' + (chosen[type] ? ' changed' : '');
-    const select = document.createElement('select');
-    for (const [value, label] of Object.entries(BEHAVIORS)) {
-      const auto = automatic.has(type) ? BEHAVIORS[automatic.get(type)] : 'by content';
-      select.add(new Option(value === 'auto' ? `Automatic (${auto})` : label, value));
-    }
-    select.value = chosen[type] || 'auto';
-    select.onchange = () => {
-      const types = fileTypes();
-      if (select.value === 'auto') delete types[type]; else types[type] = select.value;
-      localStorage.setItem('fileTypes', JSON.stringify(types));
-      row.classList.toggle('changed', select.value !== 'auto');
-      if (currentFile && typeKey(currentFile) === type && select.value !== 'external') openFile(currentFile, false);
-    };
-    const name = document.createElement('span');
-    name.textContent = '.' + type;
-    row.append(name, select);
-    return row;
-  }));
+  const all = new Set([...Object.keys(chosen), ...treeTypes(), ...Object.values(KNOWN_TYPES).flat()]);
+  // A category's name finds all its types.
+  const matches = (type) => type.includes(filter) || (BEHAVIORS[knownType(type)] || '').toLowerCase().includes(filter);
+  const groups = new Map([['Other types in this vault', []], ...Object.keys(KNOWN_TYPES).map(b => [BEHAVIORS[b], []])]);
+  const isCategory = Object.values(BEHAVIORS).some(label => label.toLowerCase().includes(filter));
+  if (filter && !isCategory && !all.has(filter) && /^[\w+-]+$/.test(filter)) groups.get('Other types in this vault').push(filter);
+  for (const type of [...all].sort()) if (matches(type)) groups.get(BEHAVIORS[knownType(type)] || 'Other types in this vault').push(type);
+  const out = [];
+  for (const [title, types] of groups) {
+    if (!types.length) continue;
+    const heading = document.createElement('div');
+    heading.className = 'section-title';
+    heading.textContent = title;
+    out.push(heading, ...types.slice(0, 200).map(type => fileTypeRow(type, chosen)));
+  }
+  document.getElementById('types-list').replaceChildren(...out);
+}
+function fileTypeRow(type, chosen) {
+  const row = document.createElement('label');
+  row.className = 'type-row' + (chosen[type] ? ' changed' : '');
+  const select = document.createElement('select');
+  for (const [value, label] of Object.entries(BEHAVIORS))
+    select.add(new Option(value === 'auto' ? `Automatic (${BEHAVIORS[knownType(type)] || 'by content'})` : label, value));
+  select.value = chosen[type] || 'auto';
+  select.onchange = () => {
+    const types = fileTypes();
+    if (select.value === 'auto') delete types[type]; else types[type] = select.value;
+    localStorage.setItem('fileTypes', JSON.stringify(types));
+    row.classList.toggle('changed', select.value !== 'auto');
+    if (currentFile && typeKey(currentFile) === type && select.value !== 'external') openFile(currentFile, false);
+  };
+  const name = document.createElement('span');
+  name.textContent = '.' + type;
+  row.append(name, select);
+  return row;
 }
 function openFileTypes() {
   document.getElementById('types-filter').value = '';
@@ -82,6 +106,8 @@ typesOverlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.st
 
 // ---- New files and copies ----
 const NEW_FILES = {
+  txt: ['New text document name', ''],
+  xml: ['New XML document name', '<?xml version="1.0" encoding="UTF-8"?>\n<root>\n</root>\n'],
   rtf: ['New rich text document name', '{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fswiss\\fcharset0 Arial;}}\n\\pard\\par\n}'],
   html: ['New web page name', '<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>New page</title>\n</head>\n<body>\n<p><br></p>\n</body>\n</html>\n'],
 };
@@ -95,6 +121,18 @@ async function newDocument(ext, dir) {
     await invoke('new_file', { path, content: NEW_FILES[ext][1] });
     await refreshTree();
     if (await openFile(path)) await setViewMode('live');
+  } catch (e) { showError(String(e)); }
+}
+// Save the text as a new file next to this one, and open that.
+async function saveAs() {
+  const dir = currentFile.slice(0, currentFile.lastIndexOf('/') + 1);
+  const name = await ask('Save as (name in the same folder)', { value: currentFile.slice(dir.length) });
+  if (!name) return;
+  try {
+    const content = viewMode === 'read' ? await invoke('read_source', { path: currentFile }) : currentEditText();
+    await invoke('new_file', { path: dir + name, content });
+    await refreshTree();
+    await openInNewTab(dir + name);
   } catch (e) { showError(String(e)); }
 }
 async function duplicateFile(path = currentFile) {
@@ -141,8 +179,11 @@ async function pageBase(path) {
 // Scripts never run while editing. allow-scripts is still needed: without it
 // WebKit does not deliver events to the listeners added here.
 async function loadHtmlFrame(source) {
-  const parts = splitHtml(source), path = currentFile;
-  const base = await pageBase(path);
+  const path = currentFile;
+  // Pages in archives bring their pictures along.
+  const archive = isMht() ? mhtInline(source, viewText(source)) : null;
+  const parts = splitHtml(archive ? archive.html : source);
+  const base = archive ? '' : await pageBase(path);
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-same-origin allow-scripts');
   const { doctype } = parts;
@@ -160,7 +201,7 @@ async function loadHtmlFrame(source) {
   const doc = frame.contentDocument;
   if (!doc || path !== currentFile) return;
   doc.designMode = 'on';
-  rich = { kind: 'html', doc, root: doc.body, frame, parts, range: null, version: 0 };
+  rich = { kind: 'html', doc, root: doc.body, frame, parts, links: archive?.links, range: null, version: 0 };
   doc.execCommand('defaultParagraphSeparator', false, 'p');
   doc.addEventListener('input', richChanged);
   doc.addEventListener('selectionchange', richSelection);
@@ -185,10 +226,15 @@ async function richLoad(source, parsed) {
 function richText() {
   if (!dirty) return baseText;
   if (rich.kind === 'rtf') return htmlToRtf(rich.root, rich.head);
-  return rich.parts.before + rich.root.innerHTML + rich.parts.after;
+  let html = rich.parts.before + rich.root.innerHTML + rich.parts.after;
+  rich.links?.forEach((link, data) => { html = html.split(data).join(link); });
+  return fileText(html);
 }
-const currentEditText = () => viewMode === 'rich' ? richText() : editor.value;
-// These editors rewrite the file's markup, so the original is kept once.
+// Web archives are edited as the page inside them. These turn a file's text
+// into what the editors show, and back.
+const viewText = (source) => isMht() ? mhtPage(source) ?? '' : source;
+const fileText = (text) => isMht() ? mhtWithPage(baseText, text) : text;
+const currentEditText = () => viewMode === 'rich' ? richText() : isMht() && !dirty ? baseText : fileText(editor.value);
 // The file's text as saving compares it.
 async function readDoc(path) {
   return docKind === 'rtf' ? (await invoke('read_rtf', { path })).source : invoke('read_source', { path });
@@ -292,12 +338,13 @@ async function insertRichPicture(path) {
   path ||= await invoke('pick_file');
   if (!path) return;
   try {
-    if (rich.kind === 'html') {
+    if (rich.kind === 'html' && !isMht()) {
       await invoke('allow_page_assets', { path });
       richExec('insertHTML', `<img src="${escapeHtml(relativePath(currentFile, path))}" alt="">`);
       return;
     }
-    // RTF stores PNG or JPEG data; other formats are converted.
+    // RTF stores PNG or JPEG data; other formats are converted. Archives
+    // must hold their pictures too.
     const url = URL.createObjectURL(new Blob([await invoke('read_document', { path })], { type: /\.svg$/i.test(path) ? 'image/svg+xml' : '' }));
     const img = new Image();
     img.src = url;
@@ -491,7 +538,7 @@ function htmlToRtf(root, head) {
 }
 
 // ---- Readers ----
-const VIEWER_KINDS = ['pdf', 'postscript', 'ebook', 'comic', 'html'];
+const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'latexpdf', 'word', 'ebook', 'comic', 'html'];
 let viewer = null; // { close, next?, prev?, bar } of the reader on screen
 function closeViewer() {
   try { viewer?.close?.(); } catch (e) { console.warn(e); }
@@ -511,9 +558,9 @@ async function openViewer(kind, path) {
   closeViewer();
   const mine = viewer = { close() {} };
   const current = () => viewer === mine;
-  if (kind !== 'html') viewerWrap.innerHTML = '<div class="viewer-note">Opening…</div>';
+  if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${kind === 'word' || kind === 'latexpdf' ? 'Converting' : 'Opening'}…</div>`;
   try {
-    const open = { pdf: openPdf, postscript: openPdf, ebook: openEbook, comic: openComic, html: openPreview }[kind];
+    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview }[kind];
     await open(path, mine, current, kind);
     if (current()) renderDocBar();
   } catch (e) {
@@ -529,8 +576,13 @@ async function openViewer(kind, path) {
 }
 
 async function openPreview(path, me, current) {
-  const source = await invoke('read_source', { path }).catch(() => null) ?? await invoke('read_text_file', { path });
-  const base = await pageBase(path);
+  let source = await invoke('read_source', { path }).catch(() => null) ?? await invoke('read_text_file', { path });
+  let base = '';
+  if (isMht()) {
+    const page = mhtPage(source);
+    if (page === null) throw new Error('This web archive contains no page');
+    source = mhtInline(source, page).html;
+  } else base = await pageBase(path);
   if (!current()) return;
   const frame = document.createElement('iframe');
   const show = () => {
@@ -545,6 +597,20 @@ async function openPreview(path, me, current) {
   viewerWrap.replaceChildren(frame);
 }
 
+// Converting takes seconds, so the last results are kept.
+const converted = new Map(); // path → { stamp, data }
+async function pdfBytes(path, kind) {
+  if (kind === 'pdf') return new Uint8Array(await invoke('read_document', { path, convert: null }));
+  const key = kind + path, stamp = await invoke('file_stamp', { path });
+  let entry = converted.get(key);
+  if (entry?.stamp !== stamp || kind === 'latexpdf') { // LaTeX reads other files too
+    entry = { stamp, data: new Uint8Array(await invoke('read_document', { path, convert: kind })) };
+    converted.delete(key);
+    converted.set(key, entry);
+    if (converted.size > 5) converted.delete(converted.keys().next().value);
+  }
+  return entry.data.slice(); // the reader takes the buffer away
+}
 async function openPdf(path, me, current, kind) {
   const base = new URL('vendor/pdfjs/', document.baseURI).href;
   if (!document.getElementById('pdf-css')) {
@@ -557,10 +623,10 @@ async function openPdf(path, me, current, kind) {
   const lib = await import(base + 'pdf.min.mjs');
   const ui = await import(base + 'pdf_viewer.mjs');
   lib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.mjs';
-  const data = await invoke('read_document', { path, convert: kind === 'postscript' ? 'postscript' : null });
+  const data = await pdfBytes(path, kind);
   if (!current()) return;
   const task = lib.getDocument({
-    data: new Uint8Array(data), isEvalSupported: false, enableXfa: false,
+    data, isEvalSupported: false, enableXfa: false,
     cMapUrl: base + 'cmaps/', cMapPacked: true, standardFontDataUrl: base + 'standard_fonts/', wasmUrl: base + 'wasm/', iccUrl: base + 'iccs/',
   });
   me.close = () => task.destroy();
@@ -836,6 +902,20 @@ function barRow(items) {
   }
   return row;
 }
+// A drop-down of the bar. `items` may be a function; entries as for showCtx.
+function barMenu(label, title, items) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.title = title;
+  b.setAttribute('aria-haspopup', 'menu');
+  b.onmousedown = (e) => e.preventDefault();
+  b.onclick = (e) => {
+    e.stopPropagation();
+    const at = b.getBoundingClientRect(), list = typeof items === 'function' ? items() : items;
+    if (list.length) showCtx(at.left, at.bottom + 2, list); else toast('Nothing found');
+  };
+  return b;
+}
 function barSelect(title, options, run, id) {
   const s = document.createElement('select');
   s.title = title;
@@ -918,19 +998,60 @@ const BARS = {
     ['Link', 'Web link', () => mdWrap('[', '](url)')], ['[[ ]]', 'Link to a note', () => mdWrap('[[', ']]')], ['Picture', 'Picture link', () => mdWrap('![', '](picture.png)')],
     ['Table', 'Insert a table', () => mdInsert('\n| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n')],
     ['Code block', 'Insert a code block', () => mdWrap('\n```\n', '\n```\n')], ['Line', 'Horizontal line', () => mdInsert('\n\n---\n\n')], ['Math', 'Formula', () => mdWrap('$')]]],
+  // Notepad: its menus.
+  text: () => [[
+    barMenu('File', 'File menu', [
+      { label: 'New', run: () => newDocument('txt') }, { label: 'Open…', key: `${MOD}+Alt+O`, run: () => MENU_ACTIONS['open-file']() },
+      { label: 'Save', key: `${MOD}+S`, run: saveCurrent }, { label: 'Save as…', run: saveAs },
+      { label: 'Print…', key: `${MOD}+P`, run: () => printDocument() }, { label: 'Close', key: `${MOD}+W`, run: () => closeTabs([currentFile]) }]),
+    barMenu('Edit', 'Edit menu', () => [
+      { label: 'Undo', key: `${MOD}+Z`, run: inEditor(() => editUndo('undo')) }, { label: 'Redo', key: `${MOD}+Shift+Z`, run: inEditor(() => editUndo('redo')) },
+      { label: 'Cut', key: `${MOD}+X`, run: inEditor(() => editUndo('cut')) }, { label: 'Copy', key: `${MOD}+C`, run: () => editUndo('copy') },
+      { label: 'Paste', key: `${MOD}+V`, run: inEditor(pasteText) }, { label: 'Delete', key: 'Del', run: inEditor(() => editUndo('delete')) },
+      { label: 'Find…', key: `${MOD}+F`, run: inEditor(focusFind) }, { label: 'Find next', key: 'F3', run: inEditor(findNext) },
+      { label: 'Replace…', run: inEditor(focusReplace) }, { label: 'Go to…', key: `${MOD}+G`, run: inEditor(codeGoTo) },
+      { label: 'Select all', key: `${MOD}+A`, run: inEditor(() => editor.select()) }, { label: 'Time/Date', key: 'F5', run: inEditor(insertDate) }]),
+    barMenu('Format', 'Format menu', () => [
+      { label: (wrapOn() ? '✓ ' : '') + 'Word wrap', run: inEditor(() => setWrap(!wrapOn())) },
+      { label: 'Font', submenu: TEXT_FONTS.map(([name, css]) => ({ label: (textFont().css === css ? '✓ ' : '') + name, run: inEditor(() => setTextFont({ css })) })) },
+      { label: 'Font size', submenu: [9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36].map(size => ({ label: (textFont().size === size ? '✓ ' : '') + size, run: inEditor(() => setTextFont({ size })) })) }]),
+    barMenu('View', 'View menu', () => [
+      { label: 'Zoom in', run: inEditor(() => setTextFont({ size: Math.min(48, textFont().size + 1) })) }, { label: 'Zoom out', run: inEditor(() => setTextFont({ size: Math.max(7, textFont().size - 1) })) },
+      { label: 'Restore default zoom', run: inEditor(() => setTextFont({ size: 11 })) },
+      { label: viewMode === 'read' ? 'Edit' : 'Reading view', key: `${MOD}+E`, run: () => setViewMode(viewMode === 'read' ? 'split' : 'read') }]),
+    barMenu('Help', 'Help menu', [{ label: 'Keyboard shortcuts', key: 'F1', run: () => openCheatsheet() }]),
+  ]],
+  // XML Notepad: tree and source are tabs at the bottom.
+  xml: () => [[
+    ['New', 'New XML document', () => newDocument('xml')], ...textStart(), '|',
+    ['&lt;/&gt; Element', 'Insert an element, or put one around the selection', inEditor(xmlElement)], ['@ Attribute', 'Insert an attribute in the tag at the cursor', inEditor(xmlAttribute)],
+    ['Comment', 'Insert a comment, or make the selection one', inEditor(() => mdWrap('<!-- ', ' -->'))], ['CDATA', 'Insert a CDATA section', inEditor(() => mdWrap('<![CDATA[', ']]>'))], '|',
+    ['Format', 'Indent the whole document', inEditor(xmlFormat)], ['Check', 'Look for mistakes', xmlCheck],
+    ...(viewMode === 'read' ? ['|', ['Expand all', 'Open every branch', () => xmlExpand(true)], ['Collapse all', 'Close every branch', () => xmlExpand(false)]] : ['|', wrapButton()])]],
+  latex: () => [[
+    ...textStart(), '|',
+    barSelect('Insert a heading', [['', 'Section'], ['chapter', 'Chapter'], ['section', 'Section'], ['subsection', 'Subsection'], ['subsubsection', 'Subsubsection'], ['paragraph', 'Paragraph']], (v) => { if (v) inEditor(() => mdWrap(`\\${v}{`, '}'))(); }),
+    ['<b>B</b>', 'Bold', inEditor(() => mdWrap('\\textbf{', '}'))], ['<i>I</i>', 'Italic', inEditor(() => mdWrap('\\textit{', '}'))], ['<u>U</u>', 'Underline', inEditor(() => mdWrap('\\underline{', '}'))], '|',
+    ['$x$', 'Formula in the text', inEditor(() => mdWrap('$'))], ['∑', 'Formula on its own line', inEditor(() => mdWrap('\\[\n  ', '\n\\]'))],
+    barMenu('Insert', 'Insert a block', () => LATEX_BLOCKS.map(([label, before, after]) => ({ label, run: inEditor(() => mdWrap(before, after)) }))),
+    ['%', 'Comment or uncomment lines', inEditor(codeComment)], '|', outlineMenu(), ...findButtons(), wrapButton(),
+    ...(['tex', 'ltx', 'dtx'].includes(typeKey(currentFile)) ? ['|', ['View as PDF', 'Typeset the document and show it', () => { openOnceAs.set(currentFile, 'latexpdf'); openFile(currentFile, false); }]] : [])]],
   code: () => [[
-    SAVE, ...undoButtons(), ...clipboardButtons(), '|', ['Find', 'Find and replace', () => document.getElementById('find-input').focus()], ['Go to line', 'Go to a line number', codeGoTo], '|',
-    ['⇤', 'Outdent lines', codeOutdent], ['⇥', 'Indent lines', () => codeLines(l => l && codeIndent() + l)],
-    ['Comment', 'Comment or uncomment lines', codeComment], '|', ['Duplicate line', 'Duplicate the lines', () => codeLines((l, all) => l, 'duplicate')],
-    ['↑ Move', 'Move lines up', () => codeMove(-1)], ['↓ Move', 'Move lines down', () => codeMove(1)], ['Delete line', 'Delete the lines', () => codeLines(() => '', 'delete')], '|',
-    ['Wrap', 'Wrap long lines', () => setWrap(editorWrap.classList.contains('nowrap')), 'wrap']]],
+    languageLabel(), ...textStart(), '|', outlineMenu(), ...findButtons(), '|',
+    ['⇤', 'Outdent lines (Shift+Tab)', inEditor(codeOutdent)], ['⇥', 'Indent lines', inEditor(() => codeLines(l => l && codeIndent() + l))],
+    ['Comment', 'Comment or uncomment lines', inEditor(codeComment)], '|',
+    ['Duplicate line', 'Duplicate the lines', inEditor(() => codeLines(l => l, 'duplicate'))], ['↑ Move', 'Move lines up', inEditor(() => codeMove(-1))],
+    ['↓ Move', 'Move lines down', inEditor(() => codeMove(1))], ['Delete line', 'Delete the lines', inEditor(() => codeLines(() => '', 'delete'))], '|',
+    ['Trim', 'Remove spaces at the ends of lines', inEditor(() => replaceAllText(editor.value.replace(/[ \t]+$/gm, '')))],
+    typeKey(currentFile) === 'json' && ['Format', 'Indent the whole file', inEditor(jsonFormat)],
+    ['Copy all', 'Copy the whole file', copyAll], wrapButton()]],
   readCode: () => [[
     docEditable && ['Edit', 'Edit this file (Ctrl+E)', () => setViewMode('live')],
-    ['Copy all', 'Copy the whole file', async () => { try { await navigator.clipboard.writeText(docKind === 'rtf' ? contentBox.innerText : await currentDocText() ?? ''); flashLive('copied'); } catch (e) { showError(String(e)); } }],
+    ['Copy all', 'Copy the whole file', copyAll],
     ['Find', 'Find text', findInDocument], ['Duplicate', 'Duplicate this file', () => duplicateFile()], DEFAULT_APP]],
   viewer: () => {
     const v = viewer || {};
-    const items = [];
+    const items = docKind === 'latexpdf' ? [['Back to source', 'Show the LaTeX source', () => openFile(currentFile, false)], '|'] : [];
     if (v.go) {
       const input = document.createElement('input');
       input.className = 'page-input';
@@ -951,33 +1072,79 @@ const BARS = {
     if (v.fit) items.push(['Fit', 'Switch between page width and whole page', v.fit]);
     if (v.toggleFlow && !v.fixed) items.push([v.flow() === 'scrolled' ? 'Pages' : 'Scroll', 'Switch between pages and continuous scrolling', v.toggleFlow]);
     if (v.find) items.push(['Find', 'Find text', v.find]);
-    if (['pdf', 'epub'].includes(typeKey(currentFile))) items.push('|', ['Convert to Markdown', 'Save the text as a Markdown note', (e) => convertFile(currentFile, e.currentTarget)]);
+    if (['pdf', 'epub', 'docx'].includes(typeKey(currentFile))) items.push('|', ['Convert to Markdown', 'Save the text as a Markdown note', (e) => convertFile(currentFile, e.currentTarget)]);
     items.push('|', DEFAULT_APP);
     return [items];
   },
 };
+async function copyAll() {
+  try {
+    await navigator.clipboard.writeText(docKind === 'rtf' ? contentBox.innerText : await currentDocText() ?? '');
+    flashLive('copied');
+  } catch (e) { showError(String(e)); }
+}
+// These bars also show while reading; their edits start the editor first.
+const inEditor = (run) => async () => {
+  if (viewMode !== 'split') await setViewMode('split');
+  if (viewMode === 'split') run();
+};
+const textStart = () => [
+  viewMode === 'read' ? ['Edit', `Edit this file (${MOD}+E)`, () => setViewMode('split')] : ['Reading', `Back to the reading view (${MOD}+E)`, () => setViewMode('read')],
+  SAVE, ['↶', 'Undo (Ctrl+Z)', inEditor(() => editUndo('undo'))], ['↷', 'Redo (Ctrl+Shift+Z)', inEditor(() => editUndo('redo'))], ...clipboardButtons(),
+];
+const findButtons = () => [['Find', `Find and replace (${MOD}+F)`, inEditor(focusFind)], ['Go to line', `Go to a line number (${MOD}+G)`, inEditor(codeGoTo)]];
+const wrapButton = () => ['Wrap', 'Wrap long lines', inEditor(() => setWrap(!wrapOn())), 'wrap'];
+const outlineMenu = () => barMenu('Outline', 'Go to a function, class or section', () =>
+  codeOutline(viewMode === 'split' ? editor.value : contentBox.querySelector('pre.code')?.textContent || '', typeKey(currentFile))
+    .slice(0, 500).map(({ line, label }) => ({ label, key: String(line), run: () => goToLine(line) })));
+function languageLabel() {
+  const el = document.createElement('span');
+  el.className = 'bar-language';
+  el.textContent = typeKey(currentFile);
+  return el;
+}
+const LATEX_BLOCKS = [
+  ['Bulleted list', '\\begin{itemize}\n  \\item ', '\n\\end{itemize}\n'], ['Numbered list', '\\begin{enumerate}\n  \\item ', '\n\\end{enumerate}\n'],
+  ['Equation', '\\begin{equation}\n  ', '\n\\end{equation}\n'],
+  ['Table', '\\begin{table}[ht]\n  \\centering\n  \\begin{tabular}{l|l}\n    ', ' & \\\\\n    \\hline\n    & \\\\\n  \\end{tabular}\n  \\caption{}\n\\end{table}\n'],
+  ['Figure', '\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.8\\textwidth]{', '}\n  \\caption{}\n\\end{figure}\n'],
+  ['Citation', '\\cite{', '}'], ['Label', '\\label{', '}'], ['Reference', '\\ref{', '}'], ['Footnote', '\\footnote{', '}'], ['Link', '\\url{', '}'],
+];
 function renderDocBar() {
   let bar = null;
   if (!currentFile) bar = null;
   else if (viewMode === 'rich') bar = docKind;
   else if (viewMode === 'live') bar = 'markdown';
-  else if (viewMode === 'split') bar = docKind === 'markdown' ? 'markdown' : 'code';
+  else if (viewMode === 'split') bar = textKind() || (docKind === 'markdown' ? 'markdown' : 'code');
   else if (docKind === 'html') bar = 'preview';
   else if (VIEWER_KINDS.includes(docKind)) bar = 'viewer';
+  else if (docKind === 'code' && docEditable) bar = textKind();
   else if (['code', 'canvas', 'rtf'].includes(docKind)) bar = 'readCode';
   docBar.hidden = !bar;
   docBar.dataset.bar = bar || '';
   docBar.replaceChildren(...(bar ? BARS[bar]().map(barRow) : []));
-  htmlTabs.hidden = docKind !== 'html' || !currentFile;
-  for (const b of htmlTabs.children) {
-    b.classList.toggle('active', b.dataset.mode === viewMode);
-    b.disabled = b.dataset.mode !== 'read' && !docEditable;
-  }
-  if (bar === 'code') setWrap(localStorage.getItem('codeWrap') !== '0');
-  else editorWrap.classList.remove('nowrap');
+  const views = !currentFile ? null : docKind === 'html' ? DOC_VIEWS.html : textKind() === 'xml' ? DOC_VIEWS.xml : null;
+  htmlTabs.hidden = !views;
+  htmlTabs.replaceChildren(...(views || []).map(([mode, label, title]) => {
+    const b = document.createElement('button');
+    b.dataset.mode = mode;
+    b.textContent = label;
+    b.title = title;
+    b.classList.toggle('active', mode === viewMode);
+    b.disabled = mode !== 'read' && !docEditable;
+    return b;
+  }));
+  editorWrap.classList.toggle('nowrap', viewMode === 'split' && docKind !== 'markdown' && !wrapOn());
+  docBar.querySelector('[data-id=wrap]')?.classList.toggle('on', wrapOn());
+  editorWrap.classList.toggle('notepad', viewMode === 'split' && textKind() === 'text');
+  showCaret();
   if (viewMode === 'rich') updateRichBar();
 }
 htmlTabs.addEventListener('click', (e) => { if (e.target.dataset.mode) setViewMode(e.target.dataset.mode); });
+const DOC_VIEWS = {
+  html: [['rich', 'Normal', 'Edit the page as it looks'], ['split', 'HTML', 'Edit the HTML source'], ['read', 'Preview', 'See the finished page']],
+  xml: [['read', 'Tree View', 'See the document as a tree'], ['split', 'XML Source', 'Edit the XML source']],
+};
 function updateRichBar() {
   if (viewMode !== 'rich' || !rich) return;
   for (const b of docBar.querySelectorAll('button[data-id]')) b.classList.toggle('on', rich.doc.queryCommandState(b.dataset.id));
@@ -1088,11 +1255,12 @@ function codeMove(step) {
 }
 const COMMENTS = {
   '#': 'sh bash zsh py rb pl yaml yml toml conf cfg ini service env r jl ps1 tf mk makefile dockerfile jenkinsfile properties gitignore',
-  '--': 'sql pkb pks pls plsql lua hs elm', '%': 'tex erl ps', ';': 'asm clj lisp el', "'": 'vb vbs bas', 'REM ': 'bat cmd',
-  '<!-- ': 'html htm xhtml xml svg vue', '/* ': 'css',
+  '--': 'sql pkb pks pls plsql lua hs elm', '%': 'tex sty cls bib bst ltx dtx erl ps', ';': 'asm clj lisp el', "'": 'vb vbs bas', 'REM ': 'bat cmd',
+  '<!-- ': 'html htm xhtml xml xsd xsl xslt svg vue', '/* ': 'css',
 };
 function codeComment() {
   const type = typeKey(currentFile);
+  if (type === 'json') { toast('JSON has no comments'); return; }
   const open = Object.keys(COMMENTS).find(c => COMMENTS[c].split(' ').includes(type)) || '//';
   const close = { '<!-- ': ' -->', '/* ': ' */' }[open] || '', start = open.trim();
   mapLines(editor, lines => {
@@ -1107,17 +1275,142 @@ function codeComment() {
   });
 }
 async function codeGoTo() {
-  const lines = editor.value.split('\n'), n = parseInt(await ask(`Go to line (1-${lines.length})`), 10);
-  if (!n) return;
-  const line = Math.max(1, Math.min(lines.length, n)), at = lines.slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0);
+  const n = parseInt(await ask(`Go to line (1-${editor.value.split('\n').length})`), 10);
+  if (n) goToLine(n);
+}
+function goToLine(n) {
+  if (viewMode === 'read') {
+    const code = contentBox.querySelector('pre.code');
+    if (!code) return;
+    const height = code.scrollHeight / Math.max(1, code.textContent.split('\n').length);
+    scrollBox.scrollTop += code.getBoundingClientRect().top - scrollBox.getBoundingClientRect().top + (n - 1) * height - 80;
+    return;
+  }
+  const lines = editor.value.split('\n'), line = Math.max(1, Math.min(lines.length, n));
+  const at = lines.slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0);
   editor.focus();
   editor.setSelectionRange(at, at + lines[line - 1].length);
-  editor.scrollTop = Math.max(0, (line - 1) * (parseFloat(getComputedStyle(editor).lineHeight) || 21) - editor.clientHeight / 2);
+  // The highlighted copy behind the text has the same layout: measure there,
+  // so wrapped lines count.
+  const walker = document.createTreeWalker(editorBackdrop, NodeFilter.SHOW_TEXT);
+  let left = at, node;
+  while ((node = walker.nextNode()) && left > node.length) left -= node.length;
+  if (node) {
+    const range = document.createRange();
+    range.setStart(node, Math.min(left, node.length));
+    range.setEnd(node, Math.min(left + 1, node.length));
+    const y = range.getBoundingClientRect().top - editorBackdrop.getBoundingClientRect().top + editorBackdrop.scrollTop;
+    editor.scrollTop = Math.max(0, y - editor.clientHeight / 3);
+  }
+  showCaret();
 }
+const wrapOn = () => localStorage.getItem('codeWrap') !== '0';
 function setWrap(on) {
-  editorWrap.classList.toggle('nowrap', !on);
   localStorage.setItem('codeWrap', on ? '1' : '0');
+  editorWrap.classList.toggle('nowrap', !on);
   docBar.querySelector('[data-id=wrap]')?.classList.toggle('on', on);
+}
+function focusFind() {
+  const text = editor.value.slice(editor.selectionStart, editor.selectionEnd), input = document.getElementById('find-input');
+  if (text && !text.includes('\n')) input.value = text;
+  input.focus();
+  input.select();
+}
+function focusReplace() { focusFind(); document.getElementById('replace-input').focus(); }
+async function pasteText() {
+  try { replaceText(editor, editor.selectionStart, editor.selectionEnd, await navigator.clipboard.readText()); }
+  catch { toast(`Press ${MOD}+V to paste`); }
+}
+const insertDate = () => replaceText(editor, editor.selectionStart, editor.selectionEnd, new Date().toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }));
+function replaceAllText(text) {
+  if (text === editor.value) return;
+  const { scrollTop, selectionStart } = editor;
+  replaceText(editor, 0, editor.value.length, text, Math.min(selectionStart, text.length));
+  editor.scrollTop = scrollTop;
+}
+// Font of the Notepad view.
+const TEXT_FONTS = [['Monospace', 'ui-monospace, Menlo, monospace'], ['Courier New', "'Courier New', monospace"], ['Arial', 'Arial, sans-serif'],
+  ['Verdana', 'Verdana, sans-serif'], ['Georgia', 'Georgia, serif'], ['Times New Roman', "'Times New Roman', serif"]];
+function textFont() {
+  try { return { css: TEXT_FONTS[0][1], size: 11, ...JSON.parse(localStorage.getItem('textFont') || '{}') }; } catch { return { css: TEXT_FONTS[0][1], size: 11 }; }
+}
+function setTextFont(change = {}) {
+  const font = { ...textFont(), ...change };
+  localStorage.setItem('textFont', JSON.stringify(font));
+  editorWrap.style.setProperty('--text-font', font.css);
+  editorWrap.style.setProperty('--text-size', font.size + 'pt');
+}
+{
+  const { css, size } = textFont(), { style } = document.getElementById('editor-wrap');
+  style.setProperty('--text-font', css);
+  style.setProperty('--text-size', size + 'pt');
+}
+function showCaret() {
+  const label = document.getElementById('caret-pos');
+  if (viewMode !== 'split') { label.textContent = ''; return; }
+  const before = editor.value.slice(0, editor.selectionStart);
+  label.textContent = `Ln ${before.split('\n').length}, Col ${before.length - before.lastIndexOf('\n')}`;
+}
+for (const event of ['input', 'keyup', 'click', 'focus', 'select']) document.getElementById('editor').addEventListener(event, showCaret);
+document.addEventListener('keydown', (e) => {
+  if (viewMode !== 'split' || docKind === 'markdown' || e.altKey || e.shiftKey) return;
+  const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  const run = mod ? { f: focusFind, g: codeGoTo }[key] : { f3: findNext, f5: textKind() === 'text' && insertDate }[key];
+  if (run) { e.preventDefault(); run(); }
+});
+
+// ---- XML and JSON bar actions ----
+const XML_NAME = /^[\p{L}_:][\p{L}\p{N}_:.-]*$/u;
+async function xmlElement() {
+  const { selectionStart: a, selectionEnd: b } = editor, name = await ask('Element name');
+  if (!name) return;
+  if (!XML_NAME.test(name)) { toast('That is not a valid XML name', 'error'); return; }
+  editor.setSelectionRange(a, b);
+  await mdWrap(`<${name}>`, `</${name}>`);
+}
+async function xmlAttribute() {
+  const at = editor.selectionStart, { value } = editor;
+  const open = value.lastIndexOf('<', at - 1), tag = /^<[^\s/>!?]+(?:"[^"]*"|'[^']*'|[^"'>])*?(?=\s*\/?>)/.exec(value.slice(open));
+  if (open < 0 || !tag || value.slice(open, at).includes('>')) { toast('Put the cursor in an opening tag first'); return; }
+  const name = await ask('Attribute name');
+  if (!name) return;
+  if (!XML_NAME.test(name)) { toast('That is not a valid XML name', 'error'); return; }
+  const end = open + tag[0].length, text = ` ${name}=""`;
+  replaceText(editor, end, end, text, end + text.length - 1);
+}
+const xmlSource = () => viewMode === 'split' ? editor.value : contentBox.querySelector('pre.code')?.textContent || '';
+function xmlCheck() {
+  const error = xmlError(xmlSource());
+  if (!error) { toast('No mistakes found: this is well-formed XML'); return true; }
+  inEditor(() => goToLine(error.line))();
+  toast(`Line ${error.line}: ${error.message}`, 'error', 7000);
+  return false;
+}
+function xmlFormat() {
+  if (xmlError(editor.value)) { xmlCheck(); return; }
+  replaceAllText(formatXml(editor.value));
+}
+function jsonFormat() {
+  try { replaceAllText(formatJson(editor.value)); } catch (e) { toast('This is not valid JSON: ' + e.message, 'error', 7000); }
+}
+function xmlExpand(open) {
+  const rows = contentBox.querySelector('.xml-tree')?.getElementsByClassName('branch') || [];
+  // The list grows as branches open.
+  for (let i = 0; i < rows.length && i < 20000; i++) if (open || i > 0) rows[i].toggle(open);
+}
+// Put the tree in front of the source; with mistakes, say where they are.
+function showXmlTree() {
+  if (textKind() !== 'xml') return;
+  const code = contentBox.querySelector('.code-view'), source = code.querySelector('pre.code').textContent, error = xmlError(source);
+  if (error) {
+    const note = document.createElement('div');
+    note.className = 'xml-error';
+    note.textContent = `This XML has a mistake, so it is shown as text. Line ${error.line}: ${error.message}`;
+    contentBox.prepend(note);
+    return;
+  }
+  code.hidden = true;
+  contentBox.append(xmlTree(source));
 }
 
 // ---- Width of the left bar ----
