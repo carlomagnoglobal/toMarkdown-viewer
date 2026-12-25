@@ -579,6 +579,8 @@
   #doc-bar[hidden], #html-tabs[hidden], .rtf-page[hidden] { display: none; }
   .pdf-scroll { position: absolute; inset: 0; overflow: auto; background: color-mix(in srgb, var(--fg) 14%, var(--bg)); }
   .viewer-note { padding: 20vh 24px 0; text-align: center; color: var(--muted); }
+  .viewer-note.with-text { padding-top: 24px; }
+  .viewer-note .binary-actions { justify-content: center; }
   #viewer-wrap foliate-view { display: block; height: 100%; }
   .comic { height: 100%; overflow: auto; position: relative; background: #1b1b1b; outline: none; }
   .comic img { display: block; margin: 0 auto 8px; max-width: 100%; color: #ccc; }
@@ -608,6 +610,29 @@
   .xml-row.attribute .xml-name { color: #b3541e; }
   .xml-row.comment { color: var(--muted); font-style: italic; }
   .xml-error { padding: 8px 12px; margin-bottom: 12px; border: 1px solid #c33; border-radius: 6px; font-size: 13px; }
+  .table-view { display: flex; flex-direction: column; height: 100%; }
+  .table-scroll { flex: 1; overflow: auto; outline: none; }
+  .table-scroll table { border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .table-scroll td, .table-scroll th { padding: 4px 10px; border: solid var(--border); border-width: 0 1px 1px 0; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: pre; text-align: left; }
+  .table-scroll th { background: var(--sidebar-bg); font-weight: 600; }
+  .table-scroll thead th { position: sticky; top: 0; z-index: 1; }
+  .table-scroll table:not(.zip) tr > th:first-child { position: sticky; left: 0; z-index: 1; color: var(--muted); font-weight: 400; text-align: right; }
+  .table-scroll table:not(.zip) thead th:first-child { z-index: 2; }
+  .table-scroll th small { margin-left: 6px; color: var(--muted); font-weight: 400; }
+  .table-scroll tbody tr:hover td { background: var(--hover); }
+  .table-scroll td.number { text-align: right; }
+  .table-scroll td.null { color: var(--muted); font-style: italic; }
+  .table-scroll .zip button { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+  .table-scroll .zip button:disabled { color: var(--muted); cursor: default; }
+  .sheet-tabs { display: flex; gap: 4px; padding: 4px 8px; border-top: 1px solid var(--border); overflow-x: auto; }
+  .sheet-tabs[hidden] { display: none; }
+  .sheet-tabs button { padding: 3px 12px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--fg); font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .sheet-tabs button.active { border-color: var(--border); background: var(--bg); font-weight: 600; }
+  .media-view { display: flex; align-items: center; justify-content: center; height: 100%; padding: 16px; box-sizing: border-box; }
+  .media-view video { max-width: 100%; max-height: 100%; }
+  .media-view audio { width: min(600px, 100%); }
+  .found-text { max-width: 800px; margin: 0 auto; padding: 0 24px 24px; }
+  .found-text pre { padding: 16px; border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; font-size: 13px; line-height: 1.6; }
   .code-view[hidden] { display: none; }
   .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; }
   .dialog-actions button { padding: 6px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; font-size: 13px; }
@@ -1884,13 +1909,16 @@ async function openFile(path, remember = true, preserveScroll = false) {
     docStamp = r.stamp;
     docKind = r.kind;
     docBehavior = behavior;
+    docIsXml = false;
+    docSize = r.size;
     docEditable = r.editable;
     contentBox.innerHTML = r.html;
     if (r.kind === 'hex') await showBinary(path, r);
+    docIsXml = r.kind === 'code' && contentBox.querySelector('pre.code')?.textContent.slice(0, 200).trimStart().startsWith('<?xml');
     showXmlTree();
     postRender(contentBox);
     document.title = r.title + ' — toMarkdown Viewer';
-    document.getElementById('stats').textContent = ['image', 'hex', ...VIEWER_KINDS].includes(r.kind) && r.kind !== 'html' ? formatFileSize(r.size)
+    document.getElementById('stats').textContent = ['image', 'hex', ...VIEWER_KINDS].includes(r.kind) && !['html', 'csv'].includes(r.kind) ? formatFileSize(r.size)
       : `${r.words.toLocaleString()} words · ${r.chars.toLocaleString()} chars · ~${Math.ceil(r.chars / 4).toLocaleString()} tokens (est.) · ~${r.read_minutes} min read`
         + (r.editable ? '' : ' · read-only');
     buildToc();

@@ -14,9 +14,12 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Image zoom** with pan capability (1x to 15x magnification)
 - **Syntax highlighting** for code files
 - **Rich text (RTF) and web page (HTML) editors** with formatting toolbars; the original file is backed up before the first save
-- **Readers** for PDF, EPUB, KEPUB, AZW3/MOBI, CBZ and CBR. PostScript (.ps, .eps) needs [Ghostscript](https://ghostscript.com/), and KFX needs [Calibre](https://calibre-ebook.com/) with its KFX Input plugin. Books with DRM cannot be opened
-- **Word documents** (.doc, .docx, .docm, .dot, .dotx, .dotm) through [LibreOffice](https://www.libreoffice.org/), and **DVI** through dvipdfmx (`sudo apt install texlive-binaries texlive-fonts-recommended`)
+- **Readers** for PDF, EPUB, KEPUB, AZW, AZW3, MOBI, FB2, CBZ, CBR, CB7 and CBT. PostScript (.ps, .eps) needs [Ghostscript](https://ghostscript.com/), and KFX needs [Calibre](https://calibre-ebook.com/) with its KFX Input plugin. Books with DRM cannot be opened
+- **Word and OpenDocument text** (.doc, .docx, .docm, .dot, .dotx, .dotm, .odt, .ott) through [LibreOffice](https://www.libreoffice.org/), and **DVI** through dvipdfmx (`sudo apt install texlive-binaries texlive-fonts-recommended`)
 - **Tool bars for each kind of text**: Notepad menus for plain text, a tree view and source for XML, LaTeX with PDF preview (needs pdflatex), and code with an outline
+- **DjVu** scans (.djvu) with selectable text, and **SVG** drawings with an XML source editor
+- **Tables**: spreadsheets (.xlsx, .xlsm, .xlsb, .xls, .ods), CSV and TSV, SQLite databases, and Parquet, ORC and Avro files, with a row filter; large files open a page at a time
+- **ZIP archives** (.zip, .jar): look at the files inside or extract them; **video and audio** (.mp4, .webm, .mkv, .mov, .mp3, .wav and more), as far as the system has the codecs
 - **Web archives** (.mht, .mhtm, .mhtml) with their pictures, read and edited like web pages
 - **File type settings** to choose how each extension opens
 - **Vault indexing** with co-occurrence analysis and word graphs

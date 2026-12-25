@@ -25,7 +25,7 @@ once_cell = "1"
 chrono = { version = "0.4", features = ["serde"] }
 docx-rs = "0.4"
 anyhow = "1"
-rusqlite = { version = "0.44", features = ["bundled", "chrono"] }
+rusqlite = { version = "0.44", features = ["bundled", "chrono", "column_decltype"] }
 log = "0.4"
 tracing = "0.1"
 tracing-appender = "0.2"
@@ -45,8 +45,22 @@ reqwest = { version = "0.13", features = ["stream"] }
 two-face = "0.5"
 encoding_rs = "0.8"
 url = "2"
+memchr = "2"
 zip = { version = "8", default-features = false, features = ["deflate"] }
 unrar = "0.5"
+# Same versions as in to_markdown_mcp.
+calamine = "0.40"
+csv = "1"
+parquet = { version = "60", default-features = false, features = ["snap", "brotli", "flate2-zlib-rs", "lz4", "zstd"] }
+apache-avro = { version = "0.23", features = ["snappy", "zstandard", "bzip", "xz"] }
+orc-rust = { version = "0.9", default-features = false }
+arrow = { version = "59", default-features = false } # the version of orc-rust
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+bzip2 = "0.6"
+# DjVu to PDF. A release candidate, so the version is fixed.
+djvu-rs = { version = "=1.0.0-rc.3", default-features = false, features = ["std", "pdf"] }
 # Same version to_markdown_mcp uses, for token counts over a whole vault.
 tiktoken-rs = "0.12"
 
@@ -78,4 +92,50 @@ opt-level = 3
 [profile.dev.package.bstr]
 opt-level = 3
 [profile.dev.package.rustc-hash]
+opt-level = 3
+[profile.dev.package.apache-avro]
+opt-level = 3
+[profile.dev.package.orc-rust]
+opt-level = 3
+[profile.dev.package.arrow-array]
+opt-level = 3
+[profile.dev.package.arrow-buffer]
+opt-level = 3
+[profile.dev.package.arrow-data]
+opt-level = 3
+[profile.dev.package.arrow-cast]
+opt-level = 3
+[profile.dev.package.djvu-rs]
+opt-level = 3
+[profile.dev.package.djvu-bitmap]
+opt-level = 3
+[profile.dev.package.djvu-bzz]
+opt-level = 3
+[profile.dev.package.djvu-iw44]
+opt-level = 3
+[profile.dev.package.djvu-jb2]
+opt-level = 3
+[profile.dev.package.djvu-pixmap]
+opt-level = 3
+[profile.dev.package.djvu-zp]
+opt-level = 3
+[profile.dev.package.wide]
+opt-level = 3
+[profile.dev.package.jpeg-encoder]
+opt-level = 3
+[profile.dev.package.sevenz-rust2]
+opt-level = 3
+[profile.dev.package.lzma-rust2]
+opt-level = 3
+[profile.dev.package.ppmd-rust]
+opt-level = 3
+[profile.dev.package.bzip2]
+opt-level = 3
+[profile.dev.package.libbz2-rs-sys]
+opt-level = 3
+[profile.dev.package.crc32fast]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package."miniz_oxide@0.9"]
 opt-level = 3

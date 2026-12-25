@@ -2,16 +2,17 @@
 //! (CBZ, CBR), and formats converted by an installed program (PostScript, DVI,
 //! LaTeX, Word, KFX).
 
-use std::io::{Read, Seek};
+use std::collections::HashMap;
+use std::io::{BufRead, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "svg"];
 
 fn is_page(name: &str) -> bool {
-    let hidden = name.split(['/', '\\']).any(|part| part.starts_with('.') || part == "__MACOSX");
+    let hidden = name.split(['/', '\\']).any(|part| (part.starts_with('.') && part != ".") || part == "__MACOSX");
     let ext = Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase());
     !hidden && ext.is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.as_str()))
 }
@@ -34,10 +35,96 @@ fn natural_key(name: &str) -> Vec<(u8, u64, String)> {
 }
 
 /// Many .cbr files are really ZIP and vice versa: go by content.
-fn is_zip(path: &Path) -> std::io::Result<bool> {
-    let mut magic = Vec::new();
-    std::fs::File::open(path)?.take(2).read_to_end(&mut magic)?;
-    Ok(magic == b"PK")
+#[derive(PartialEq)]
+enum Archive {
+    Zip,
+    Rar,
+    SevenZip,
+    Tar,
+}
+
+/// Comics often carry the wrong extension, so the content decides.
+fn archive_type(path: &Path) -> Result<Archive, String> {
+    let mut start = Vec::new();
+    std::fs::File::open(path).and_then(|f| f.take(262).read_to_end(&mut start)).map_err(|e| e.to_string())?;
+    let is = |magic: &[u8]| start.starts_with(magic);
+    if is(b"PK") {
+        Ok(Archive::Zip)
+    } else if is(b"Rar!") {
+        Ok(Archive::Rar)
+    } else if is(b"7z\xbc\xaf\x27\x1c") {
+        Ok(Archive::SevenZip)
+    } else if is(b"\x1f\x8b") || is(b"BZh") || start.get(257..262) == Some(b"ustar") {
+        Ok(Archive::Tar)
+    } else {
+        Err("This is not a comic book archive (ZIP, RAR, 7z or TAR)".to_string())
+    }
+}
+
+type Pages = HashMap<String, Vec<u8>>;
+
+/// The most a comic may unpack to in memory.
+const MAX_UNPACKED: u64 = 2 << 30;
+
+/// Pictures of a 7z or TAR archive. These can only be read from start to end,
+/// so the pages of the comic opened last stay in memory.
+fn unpacked(path: &Path, kind: &Archive) -> Result<Arc<Pages>, String> {
+    type Last = (PathBuf, u64, Option<SystemTime>, Arc<Pages>);
+    static LAST: Mutex<Option<Last>> = Mutex::new(None);
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    let (size, modified) = (meta.len(), meta.modified().ok());
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((p, s, m, pages)) = &*last {
+        if p == path && *s == size && *m == modified {
+            return Ok(pages.clone());
+        }
+    }
+    *last = None; // free the memory first
+    let mut pages = Pages::new();
+    let mut left = MAX_UNPACKED;
+    let mut add = |name: String, data: &mut dyn Read| -> std::io::Result<()> {
+        if is_page(&name) {
+            let mut bytes = Vec::new();
+            data.take(left + 1).read_to_end(&mut bytes)?;
+            left = left.checked_sub(bytes.len() as u64).ok_or_else(|| std::io::Error::other("The comic is too large"))?;
+            pages.insert(name, bytes);
+        }
+        Ok(())
+    };
+    if *kind == Archive::SevenZip {
+        let mut reader = sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty()).map_err(|e| e.to_string())?;
+        reader
+            .for_each_entries(|entry, data| {
+                if !entry.is_directory() {
+                    add(entry.name().to_string(), data)?;
+                }
+                // Files of a block follow each other: read past the others.
+                std::io::copy(data, &mut std::io::sink())?;
+                Ok(true)
+            })
+            .map_err(|e| e.to_string())?;
+    } else {
+        let mut file = std::io::BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?);
+        let start = file.fill_buf().map_err(|e| e.to_string())?;
+        let data: Box<dyn Read> = if start.starts_with(b"\x1f\x8b") {
+            Box::new(flate2::bufread::MultiGzDecoder::new(file))
+        } else if start.starts_with(b"BZh") {
+            Box::new(bzip2::bufread::MultiBzDecoder::new(file))
+        } else {
+            Box::new(file)
+        };
+        let mut archive = tar::Archive::new(data);
+        for entry in archive.entries().map_err(|e| e.to_string())? {
+            let mut entry = entry.map_err(|e| e.to_string())?;
+            if entry.header().entry_type().is_file() {
+                let name = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
+                add(name, &mut entry).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    let pages = Arc::new(pages);
+    *last = Some((path.to_path_buf(), size, modified, pages.clone()));
+    Ok(pages)
 }
 
 fn zip_archive(path: &Path) -> Result<zip::ZipArchive<impl Read + Seek>, String> {
@@ -47,15 +134,15 @@ fn zip_archive(path: &Path) -> Result<zip::ZipArchive<impl Read + Seek>, String>
 
 /// Names of a comic's pages in reading order.
 pub fn comic_pages(path: &Path) -> Result<Vec<String>, String> {
-    let names: Vec<String> = if is_zip(path).map_err(|e| e.to_string())? {
-        zip_archive(path)?.file_names().map(String::from).collect()
-    } else {
-        unrar::Archive::new(path)
+    let names: Vec<String> = match archive_type(path)? {
+        Archive::Zip => zip_archive(path)?.file_names().map(String::from).collect(),
+        Archive::Rar => unrar::Archive::new(path)
             .open_for_listing()
             .map_err(|e| e.to_string())?
             .filter_map(Result::ok)
             .map(|entry| entry.filename.to_string_lossy().into_owned())
-            .collect()
+            .collect(),
+        kind => unpacked(path, &kind)?.keys().cloned().collect(),
     };
     let mut pages: Vec<String> = names.into_iter().filter(|n| is_page(n)).collect();
     if pages.is_empty() {
@@ -66,7 +153,11 @@ pub fn comic_pages(path: &Path) -> Result<Vec<String>, String> {
 }
 
 pub fn comic_page(path: &Path, name: &str) -> Result<Vec<u8>, String> {
-    if is_zip(path).map_err(|e| e.to_string())? {
+    let kind = archive_type(path)?;
+    if matches!(kind, Archive::SevenZip | Archive::Tar) {
+        return unpacked(path, &kind)?.get(name).cloned().ok_or_else(|| format!("{name} is not in the archive"));
+    }
+    if kind == Archive::Zip {
         let mut archive = zip_archive(path)?;
         let mut entry = archive.by_name(name).map_err(|e| e.to_string())?;
         let mut data = Vec::new();
@@ -204,7 +295,7 @@ pub fn latex_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// Word documents and templates, old and new, through LibreOffice.
-pub fn word_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
+pub fn office_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
     static OFFICE: Mutex<()> = Mutex::new(()); // one at a time per profile
     let office = installed(&[
         "soffice",
@@ -212,7 +303,7 @@ pub fn word_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
         "/Applications/LibreOffice.app/Contents/MacOS/soffice",
         "C:\\Program Files\\LibreOffice\\program\\soffice.exe",
     ])
-    .ok_or("Opening Word documents needs LibreOffice, which is not installed")?;
+    .ok_or("Opening this document needs LibreOffice, which is not installed")?;
     let _guard = OFFICE.lock().unwrap_or_else(|e| e.into_inner());
     let work = WorkDir::new()?;
     // A profile of its own: LibreOffice may be open, and the default settings
@@ -250,6 +341,57 @@ pub fn ebook_to_epub(path: &Path) -> Result<Vec<u8>, String> {
         let kfx = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("kfx"));
         if kfx { format!("{e}. KFX files also need the \"KFX Input\" plugin in Calibre") } else { e }
     })
+}
+
+/// DjVu starts with this; other files with its extension are something else.
+pub const DJVU_MAGIC: &[u8] = b"AT&TFORM";
+
+pub fn djvu_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
+    let mut data = std::fs::read(path).map_err(|e| e.to_string())?;
+    // Some files state an impossible resolution, which would make their pages
+    // kilometers wide. As in DjVuLibre, it counts as 300 dpi.
+    let info = b"INFO\0\0\0\x0a";
+    for at in memchr::memmem::find_iter(&data, info).collect::<Vec<_>>() {
+        if let Some(dpi) = data.get_mut(at + 14..at + 16) {
+            if !(25..=6000).contains(&u16::from_le_bytes([dpi[0], dpi[1]])) {
+                dpi.copy_from_slice(&300u16.to_le_bytes());
+            }
+        }
+    }
+    // A mistake in the library must not take the app down.
+    std::panic::catch_unwind(|| {
+        let document = djvu_rs::DjVuDocument::parse(&data).map_err(|e| e.to_string())?;
+        djvu_rs::pdf::djvu_to_pdf(&document, &Default::default()).map_err(|e| e.to_string())
+    })
+    .unwrap_or_else(|_| Err(NOT_CONVERTED.to_string()))
+}
+
+/// The readable text of a DVI file that is too damaged to show as pages:
+/// runs of letters, with new lines where the file moves down.
+pub fn dvi_text(data: &[u8]) -> String {
+    const PAGE: u8 = 139;
+    // Skip the header: its length is in byte 14, and font names follow.
+    let Some(start) = data.iter().enumerate().skip(15 + data.get(14).map_or(0, |n| *n as usize)).find(|(_, b)| **b == PAGE) else {
+        return String::new();
+    };
+    let end = data.iter().rposition(|b| *b == 248).filter(|end| *end > start.0).unwrap_or(data.len());
+    let mut out = String::new();
+    let (mut at, mut last) = (start.0, start.0);
+    for run in data[start.0..end].chunk_by(|a, b| (32..127).contains(a) == (32..127).contains(b)) {
+        at += run.len();
+        // Single letters are mostly parts of numbers.
+        if run.len() < 2 || !(32..127).contains(&run[0]) {
+            continue;
+        }
+        let gap = &data[last..at - run.len()];
+        last = at;
+        if !out.is_empty() {
+            let page = gap.contains(&PAGE);
+            out.push_str(if page { "\n\n" } else if gap.iter().any(|b| (157..=170).contains(b)) { "\n" } else { " " });
+        }
+        out.extend(run.iter().map(|b| *b as char));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -304,6 +446,51 @@ mod tests {
     }
 
     #[test]
+    fn comics_open_from_7z_and_tar() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tar = tar::Builder::new(Vec::new());
+        for (name, data) in [("./b/p10.png", "ten"), ("./b/p9.png", "nine"), ("./x.txt", "x"), ("./.p.png", "h")] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            tar.append_data(&mut header, name, data.as_bytes()).unwrap();
+        }
+        let tar = tar.into_inner().unwrap();
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), Default::default());
+        gz.write_all(&tar).unwrap();
+        let mut bz = bzip2::write::BzEncoder::new(Vec::new(), Default::default());
+        bz.write_all(&tar).unwrap();
+        for (name, bytes) in [("a.cbt", tar), ("b.cbt", gz.finish().unwrap()), ("c.cbt", bz.finish().unwrap())] {
+            let file = dir.path().join(name);
+            std::fs::write(&file, bytes).unwrap();
+            let pages = comic_pages(&file).unwrap();
+            assert_eq!(pages.len(), 2, "{name}: {pages:?}");
+            assert!(pages[0].ends_with("p9.png"));
+            assert_eq!(comic_page(&file, &pages[1]).unwrap(), b"ten");
+            assert!(comic_page(&file, "nope").is_err());
+            // A changed file is read again.
+            std::fs::write(&file, "no archive").unwrap();
+            assert!(comic_pages(&file).is_err());
+        }
+    }
+
+    #[test]
+    fn damaged_dvi_files_still_give_their_text() {
+        let mut dvi = [&[247, 2][..], &[0; 12], &[3], b"abc", &[243, 0], &[0; 13], &[5], b"cmr10", &[139], &[0; 44], &[171]].concat();
+        dvi.extend(b"First line\x9d\x00\x01_\x90second\x8f\x05one\x8c\x8b\x00page\xf8\x00tail");
+        assert_eq!(dvi_text(&dvi), "First line\nsecond one\n\npage");
+        assert_eq!(dvi_text(b""), "");
+    }
+
+    #[test]
+    fn broken_djvu_files_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.djvu");
+        std::fs::write(&file, b"AT&TFORM\0\0\0\x20DJVUINFO\0\0\0\x0a\0\x10").unwrap();
+        assert!(djvu_to_pdf(&file).is_err());
+    }
+
+    #[test]
     fn word_documents_convert_when_libreoffice_is_installed() {
         if installed(&["soffice"]).is_none() {
             return;
@@ -312,7 +499,7 @@ mod tests {
         for name in ["my report v1.2.docx", "a.dotm"] {
             let file = dir.path().join(name);
             std::fs::write(&file, crate::export::markdown_to_docx("# Hello", "t").unwrap()).unwrap();
-            assert!(word_to_pdf(&file).unwrap().starts_with(b"%PDF"), "{name}");
+            assert!(office_to_pdf(&file).unwrap().starts_with(b"%PDF"), "{name}");
         }
     }
 
