@@ -343,8 +343,17 @@ pub fn ebook_to_epub(path: &Path) -> Result<Vec<u8>, String> {
     })
 }
 
-/// DjVu starts with this; other files with its extension are something else.
-pub const DJVU_MAGIC: &[u8] = b"AT&TFORM";
+/// "djvu" for a real document; "djvutext" for DjVu-XML, which only holds the
+/// text of one. None for anything else with the extension.
+pub fn djvu_type(path: &Path) -> Option<&'static str> {
+    let mut start = Vec::new();
+    std::fs::File::open(path).ok()?.take(1000).read_to_end(&mut start).ok()?;
+    if start.starts_with(b"AT&TFORM") {
+        Some("djvu")
+    } else {
+        memchr::memmem::find(&start, b"<DjVuXML").map(|_| "djvutext")
+    }
+}
 
 pub fn djvu_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
     let mut data = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -358,12 +367,30 @@ pub fn djvu_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
             }
         }
     }
+    // Large documents may keep their pages in files next to this one.
+    let dir = path.parent().unwrap_or(Path::new("."));
     // A mistake in the library must not take the app down.
     std::panic::catch_unwind(|| {
-        let document = djvu_rs::DjVuDocument::parse(&data).map_err(|e| e.to_string())?;
+        let document = djvu_rs::DjVuDocument::parse_from_dir(&data, dir).map_err(|e| e.to_string())?;
         djvu_rs::pdf::djvu_to_pdf(&document, &Default::default()).map_err(|e| e.to_string())
     })
     .unwrap_or_else(|_| Err(NOT_CONVERTED.to_string()))
+}
+
+/// The text in a file that cannot be shown: what is left of a damaged DVI file,
+/// or all of a small text file that only has the name of another format.
+pub fn found_text(path: &Path) -> Result<String, String> {
+    if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > 1 << 20 {
+        return Ok(String::new());
+    }
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dvi")) {
+        return Ok(dvi_text(&data));
+    }
+    let Ok(text) = String::from_utf8(data) else { return Ok(String::new()) };
+    let odd = |c: &char| c.is_control() && !c.is_whitespace();
+    let mostly_text = text.chars().filter(odd).count() * 20 < text.chars().count();
+    Ok(if mostly_text { text.chars().filter(|c| !odd(c)).collect::<String>().trim().to_string() } else { String::new() })
 }
 
 /// The readable text of a DVI file that is too damaged to show as pages:
@@ -480,6 +507,26 @@ mod tests {
         dvi.extend(b"First line\x9d\x00\x01_\x90second\x8f\x05one\x8c\x8b\x00page\xf8\x00tail");
         assert_eq!(dvi_text(&dvi), "First line\nsecond one\n\npage");
         assert_eq!(dvi_text(b""), "");
+    }
+
+    #[test]
+    fn text_with_the_name_of_another_format_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, data, text) in [("a.avro", &b"Obj\x01\nAvro routing fixture.\n"[..], "Obj\nAvro routing fixture."), ("a.orc", b"ORC\x00\x01\x02ab", ""), ("a.mp4", b"\xff\xfe", ""), ("a.zip", b"", "")] {
+            let file = dir.path().join(name);
+            std::fs::write(&file, data).unwrap();
+            assert_eq!(found_text(&file).unwrap(), text, "{name}");
+        }
+    }
+
+    #[test]
+    fn djvu_and_its_xml_are_told_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        for (data, kind) in [("AT&TFORM....", Some("djvu")), ("<?xml version=\"1.0\"?>\n<DjVuXML>", Some("djvutext")), ("hello", None)] {
+            let file = dir.path().join("a.djv");
+            std::fs::write(&file, data).unwrap();
+            assert_eq!(djvu_type(&file), kind);
+        }
     }
 
     #[test]
