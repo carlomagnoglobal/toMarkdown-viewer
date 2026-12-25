@@ -192,7 +192,7 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
     match file_type {
         FileType::Markdown => {
             let (md, utf8) = read_text_lossless(&p)?;
-            Ok(rendered(render_note(&md, &opts, 0), &md, "markdown", can_edit && utf8))
+            Ok(rendered(render::render_document(&md, &opts), &md, "markdown", can_edit && utf8))
         }
         FileType::Code { language } => {
             let (content, utf8) = read_text_lossless(&p)?;
@@ -895,7 +895,7 @@ fn render_markdown(md: String, vault_root: Option<String>, file_path: Option<Str
         file_dir: file_dir.as_deref(),
         vault_root: vault_root.as_deref().map(Path::new),
     };
-    render_note(&md, &opts, 0)
+    render::render_document(&md, &opts)
 }
 
 /// Split a document into lossless blocks and render each — the live editor's
@@ -913,8 +913,10 @@ async fn render_blocks(
     };
     render::split_blocks(&md)
         .into_iter()
-        .map(|text| {
-            let html = render::render_block_cached(&text, &opts);
+        .enumerate()
+        .map(|(i, text)| {
+            // Only the first block can hold the note's properties.
+            let html = if i == 0 { render::render_document(&text, &opts) } else { render::render_block_cached(&text, &opts) };
             serde_json::json!({ "text": text, "html": html })
         })
         .collect()
@@ -2828,6 +2830,16 @@ mod tests {
         toggle_task(p.clone(), 2, None).unwrap();
         assert!(std::fs::read_to_string(&f).unwrap().contains("  - [x] nested"));
         assert!(toggle_task(p, 9, None).is_err());
+    }
+
+    #[test]
+    fn properties_are_not_headings() {
+        let md = "---\n# note\ntitle: <x>\n---\n# One\n\ntext\n";
+        let blocks = tauri::async_runtime::block_on(render_blocks(md.into(), None, None));
+        for html in [blocks[0]["html"].as_str().unwrap(), &render_markdown(md.into(), None, None)] {
+            assert!(html.contains("title: &lt;x&gt;</pre>") && html.matches("<h").count() == 1, "{html}");
+        }
+        assert_eq!(blocks.iter().map(|b| b["text"].as_str().unwrap()).collect::<String>(), md);
     }
 
     #[test]
