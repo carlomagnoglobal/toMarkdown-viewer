@@ -101,7 +101,7 @@ struct Rendered {
     chars: usize,
     read_minutes: usize,
     /// "markdown", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
-    /// "comic", "pdf" or "postscript".
+    /// "comic", "pdf", "postscript", "dvi", "latexpdf" or "word".
     kind: &'static str,
     /// Whether the source can be edited and saved without losing data.
     editable: bool,
@@ -158,6 +158,9 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         Some("comic") => return Ok(rendered(String::new(), "", "comic", false)),
         Some("pdf") => return Ok(rendered(String::new(), "", "pdf", false)),
         Some("postscript") => return Ok(rendered(String::new(), "", "postscript", false)),
+        Some("dvi") => return Ok(rendered(String::new(), "", "dvi", false)),
+        Some("latexpdf") => return Ok(rendered(String::new(), "", "latexpdf", false)),
+        Some("word") => return Ok(rendered(String::new(), "", "word", false)),
         _ => {}
     }
 
@@ -173,7 +176,7 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         Some("markdown") => FileType::Markdown,
         Some("hex") => FileType::Hex,
         Some("image") => FileType::Image { format: file_types::extension_of(&p) },
-        Some("code") if !matches!(detected, FileType::Code { .. }) => FileType::Code { language: file_types::extension_of(&p) },
+        Some("code" | "text" | "xml" | "latex") if !matches!(detected, FileType::Code { .. }) => FileType::Code { language: file_types::extension_of(&p) },
         _ => detected,
     };
     match file_type {
@@ -203,9 +206,18 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
 /// How a file is opened unless the user chose otherwise. None: as Markdown,
 /// code, image or hex, depending on its content.
 fn behavior_of(p: &Path) -> Option<&'static str> {
+    use std::io::Read;
     Some(match file_types::extension_of(p).as_str() {
         "rtf" => "rtf",
-        "html" | "htm" | "xhtml" => "html",
+        // Web archives hold a page; the frontend takes it out.
+        "html" | "htm" | "xhtml" | "mht" | "mhtm" | "mhtml" => "html",
+        // Many programs save RTF under Word's names.
+        "doc" | "docx" | "docm" | "dot" | "dotx" | "dotm" => {
+            let mut start = Vec::new();
+            let _ = std::fs::File::open(p).and_then(|f| f.take(5).read_to_end(&mut start));
+            if start == b"{\\rtf" { "rtf" } else { "word" }
+        }
+        "dvi" => "dvi",
         "epub" | "kepub" | "azw" | "azw3" | "azw4" | "kfx" | "mobi" | "prc" | "fb2" | "fbz" => "ebook",
         "cbz" | "cbr" => "comic",
         "pdf" => "pdf",
@@ -247,14 +259,17 @@ async fn blocking_bytes(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-/// A document's bytes for the PDF and e-book readers. `convert`: "postscript"
-/// (to PDF) or "ebook" (to EPUB).
+/// A document's bytes for the PDF and e-book readers. `convert`: the kind to
+/// turn into PDF, or "ebook" (to EPUB).
 #[tauri::command]
 async fn read_document(path: String, convert: Option<String>) -> Result<tauri::ipc::Response, String> {
     blocking_bytes(move || {
         let p = Path::new(&path);
         match convert.as_deref() {
             Some("postscript") => books::postscript_to_pdf(p),
+            Some("dvi") => books::dvi_to_pdf(p),
+            Some("latexpdf") => books::latex_to_pdf(p),
+            Some("word") => books::word_to_pdf(p),
             Some("ebook") => books::ebook_to_epub(p),
             _ => std::fs::read(p).map_err(|e| e.to_string()),
         }
@@ -1782,6 +1797,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         &MenuItem::with_id(app, "open-folder", "Open Folder…", true, Some("CmdOrCtrl+Shift+O"))?,
         &MenuItem::with_id(app, "open-file", "Open File…", true, Some("CmdOrCtrl+Alt+O"))?,
         &MenuItem::with_id(app, "new-note", "New Note", true, Some("CmdOrCtrl+N"))?,
+        &MenuItem::with_id(app, "new-text", "New Text Document", true, Some("CmdOrCtrl+Alt+M"))?,
         &MenuItem::with_id(app, "new-rtf", "New Rich Text Document", true, Some("CmdOrCtrl+Alt+N"))?,
         &MenuItem::with_id(app, "new-html", "New Web Page", true, Some("CmdOrCtrl+Shift+N"))?,
         &MenuItem::with_id(app, "daily-note", "Daily Note", true, Some("CmdOrCtrl+D"))?,
@@ -2508,12 +2524,14 @@ mod tests {
             let r = open_file(p.display().to_string(), None, open_as.map(String::from));
             tauri::async_runtime::block_on(r).unwrap()
         };
-        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.cbr", "comic"), ("a.pdf", "pdf"), ("a.ps", "postscript")] {
+        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.cbr", "comic"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code")] {
             assert_eq!(open(name, b"x", None).kind, kind, "{name}");
         }
         let rtf = open("a.rtf", br"{\rtf1 one two\par}", None);
         assert_eq!((rtf.kind, rtf.words, rtf.editable), ("rtf", 2, true));
+        assert_eq!(open("a.doc", br"{\rtf1 one\par}", None).kind, "rtf");
         assert_eq!(open("a.html", b"<p>", Some("code")).kind, "code");
+        assert_eq!(open("a.html", b"<p>", Some("text")).kind, "code");
         assert_eq!(open("a.txt", b"# hi", Some("markdown")).kind, "markdown");
         assert_eq!(open("a.txt", b"hi", Some("auto")).kind, "code");
         assert_eq!(open("a.md", b"hi", Some("hex")).kind, "hex");

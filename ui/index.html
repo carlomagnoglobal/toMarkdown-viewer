@@ -591,6 +591,24 @@
   .type-row { display: flex; align-items: center; justify-content: space-between; padding: 3px 6px; font-size: 13px; }
   .type-row.changed span { font-weight: 700; color: var(--accent); }
   .type-row select { width: 240px; padding: 3px; font-size: 12px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--fg); }
+  .bar-language { padding: 2px 8px; margin-right: 4px; border-radius: 5px; background: var(--active); font: 600 11px ui-monospace, monospace; }
+  #caret-pos { margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #caret-pos:not(:empty) + #save-state { margin-left: 12px; }
+  #editor-wrap.notepad #editor, #editor-wrap.notepad #editor-backdrop { font-family: var(--text-font); font-size: var(--text-size); }
+  #ctx-menu, body > .submenu { max-height: 70vh; overflow-y: auto; }
+  .xml-tree { font-size: 13px; line-height: 1.5; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .xml-row { display: grid; grid-template-columns: minmax(180px, 42%) 1fr; }
+  .xml-row:hover { background: var(--hover); }
+  .xml-row > span { padding: 1px 8px; overflow-wrap: anywhere; position: relative; }
+  .xml-value { border-left: 1px solid var(--border); white-space: pre-wrap; }
+  .xml-row.branch { cursor: pointer; }
+  .xml-row.branch .xml-name::before { content: '▸'; display: inline-block; width: 14px; margin-left: -14px; color: var(--muted); }
+  .xml-row.branch.open .xml-name::before { content: '▾'; }
+  .xml-row.element .xml-name { color: var(--accent); font-weight: 600; }
+  .xml-row.attribute .xml-name { color: #b3541e; }
+  .xml-row.comment { color: var(--muted); font-style: italic; }
+  .xml-error { padding: 8px 12px; margin-bottom: 12px; border: 1px solid #c33; border-radius: 6px; font-size: 13px; }
+  .code-view[hidden] { display: none; }
   .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; }
   .dialog-actions button { padding: 6px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; font-size: 13px; }
   .dialog-actions button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -978,6 +996,7 @@
         <button id="replace-all">All</button>
         <button class="md-only" id="edit-props" title="Edit YAML frontmatter">Properties</button>
         <button class="md-only" id="rename-btn" title="Rename note, rewriting inbound links">Rename</button>
+        <span id="caret-pos"></span>
         <span id="save-state"></span>
       </div>
       <div id="edit-split">
@@ -988,11 +1007,7 @@
     <div id="live-wrap"><div id="live-doc"></div></div>
     <div id="rich-wrap"><div id="rtf-editor" class="rtf-page" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Document" hidden></div></div>
     <div id="viewer-wrap"></div>
-    <div id="html-tabs" hidden>
-      <button data-mode="rich" title="Edit the page as it looks">Normal</button>
-      <button data-mode="split" title="Edit the HTML source">HTML</button>
-      <button data-mode="read" title="See the finished page">Preview</button>
-    </div>
+    <div id="html-tabs" hidden></div>
     <div id="statusbar"><span id="stats" role="button" tabindex="0" title="Click for full text analysis (tokens, frequencies)"></span><span id="sel-stats"></span><span id="live" class="live"></span></div>
   </div>
   <div id="autocomplete"></div>
@@ -1278,6 +1293,7 @@
       <button data-act="cancel">Cancel (Esc)</button>
     </div>
   </div>
+<script src="js/text-tools.js"></script>
 <script src="js/documents.js"></script>
 <script>
 const invoke = window.__TAURI__.core.invoke;
@@ -1384,7 +1400,7 @@ const SHORTCUTS = [
     ['Cmd/Ctrl+Shift+R', 'Reading view'], ['F11 / Cmd/Ctrl+Shift+Z', 'Zen mode'], ['Cmd/Ctrl+E', 'Toggle live editing'], ['Cmd/Ctrl+Shift+E', 'Toggle split source'],
     ['Cmd/Ctrl+=', 'Larger text'], ['Cmd/Ctrl+-', 'Smaller text'], ['Cmd/Ctrl+0', 'Reset text size']]],
   ['Files', [['Cmd/Ctrl+Shift+O', 'Open folder'], ['Cmd/Ctrl+Alt+O', 'Open file'], ['Cmd/Ctrl+N', 'New note'],
-    ['Cmd/Ctrl+Alt+N', 'New rich text document'], ['Cmd/Ctrl+Shift+N', 'New web page'], ['Cmd/Ctrl+D', 'Daily note'],
+    ['Cmd/Ctrl+Alt+M', 'New text document'], ['Cmd/Ctrl+Alt+N', 'New rich text document'], ['Cmd/Ctrl+Shift+N', 'New web page'], ['Cmd/Ctrl+D', 'Daily note'],
     ['Cmd/Ctrl+S', 'Save'], ['Cmd/Ctrl+Shift+S', 'Duplicate file'], ['Cmd/Ctrl+Shift+H', 'Export HTML'],
     ['Cmd/Ctrl+Shift+D', 'Export DOCX'], ['Cmd/Ctrl+Shift+F', 'Export RTF'], ['Cmd/Ctrl+P (menu)', 'Print']]],
   ['Tabs', [['Ctrl+Tab / Ctrl+PageDown', 'Next tab'], ['Ctrl+Shift+Tab / Ctrl+PageUp', 'Previous tab'],
@@ -1394,6 +1410,8 @@ const SHORTCUTS = [
     ['Cmd/Ctrl+Shift+T', 'Reopen closed tab'], ['Cmd/Ctrl+Alt+C', 'Copy path of tab']]],
   ['Editing', [['Cmd/Ctrl+B', 'Bold'], ['Cmd/Ctrl+I', 'Italic'], ['Cmd/Ctrl+Shift+X', 'Strikethrough'],
     ['Cmd/Ctrl+Shift+K', 'Insert link']]],
+  ['Text and code files', [['Cmd/Ctrl+F', 'Find and replace'], ['F3', 'Find next'], ['Cmd/Ctrl+G', 'Go to line'],
+    ['Tab / Shift+Tab', 'Indent / outdent'], ['F5', 'Time and date (text files)']]],
 ];
 const cheatOverlay = document.getElementById('cheatsheet-overlay');
 function openCheatsheet() {
@@ -1842,7 +1860,8 @@ async function flushEdits() {
 
 // Resolves to true once `path` is shown.
 async function openFile(path, remember = true, preserveScroll = false) {
-  const behavior = behaviorFor(path);
+  // A refresh keeps the way the file was opened.
+  const behavior = preserveScroll && path === currentFile ? docBehavior : behaviorFor(path);
   if (behavior === 'external') {
     invoke('open_external', { path }).catch(e => showError(String(e)));
     return false;
@@ -1864,9 +1883,11 @@ async function openFile(path, remember = true, preserveScroll = false) {
     currentFile = path;
     docStamp = r.stamp;
     docKind = r.kind;
+    docBehavior = behavior;
     docEditable = r.editable;
     contentBox.innerHTML = r.html;
     if (r.kind === 'hex') await showBinary(path, r);
+    showXmlTree();
     postRender(contentBox);
     document.title = r.title + ' — toMarkdown Viewer';
     document.getElementById('stats').textContent = ['image', 'hex', ...VIEWER_KINDS].includes(r.kind) && r.kind !== 'html' ? formatFileSize(r.size)
@@ -3176,13 +3197,14 @@ document.addEventListener('keydown', (e) => {
 async function saveNow(silent = false) {
   const session = viewMode === 'rich' ? rich : null;
   if (!currentFile || !dirty || (viewMode !== 'split' && !session) || conflict) return;
-  const path = currentFile, version = session?.version, content = currentEditText();
+  const path = currentFile, version = session?.version, typed = editor.value;
   try {
+    const content = currentEditText();
     if (session) await backupOriginal(path);
     if (path !== currentFile) return; // switching files has saved it
     await writeDoc(content);
     // Else typed on meanwhile.
-    if (session ? session === rich && session.version === version : editor.value === content) dirty = false;
+    if (session ? session === rich && session.version === version : editor.value === typed) dirty = false;
     if (silent) return;
     if (session) flashLive('saved');
     else saveState.textContent = 'saved ' + new Date().toLocaleTimeString();
@@ -4277,6 +4299,8 @@ document.getElementById('tree-box').addEventListener('contextmenu', (e) => {
       } },
     { label: 'New rich text document', run: () => newDocument('rtf', dirOf) },
     { label: 'New web page', run: () => newDocument('html', dirOf) },
+    { label: 'New text document', run: () => newDocument('txt', dirOf) },
+    { label: 'New XML document', run: () => newDocument('xml', dirOf) },
   ];
   if (!isDir) {
     items.push({ label: 'Duplicate file', key: path === currentFile ? `${MOD}+Shift+S` : '', run: () => duplicateFile(path) });
@@ -4830,7 +4854,7 @@ async function showDiskVersion(source) {
   clearTimeout(liveSaveTimer);
   if (viewMode === 'split') {
     const { selectionStart, selectionEnd, scrollTop } = editor;
-    editor.value = source;
+    editor.value = viewText(source);
     editor.setSelectionRange(selectionStart, selectionEnd);
     editor.scrollTop = scrollTop;
     dirty = false;
@@ -4846,7 +4870,7 @@ async function showDiskVersion(source) {
     if (text && liveBlocks[i]?.text === text) activateBlock(liveDocEl.children[i]);
   } else if (viewMode === 'rich') {
     dirty = false;
-    if (docKind === 'html' && !splitHtml(source)) { await applyMode('split'); return; }
+    if (docKind === 'html' && !splitHtml(viewText(source))) { await applyMode('split'); return; }
     const top = activeScroller().scrollTop;
     await richLoad(source);
     activeScroller().scrollTop = top;
@@ -4939,7 +4963,7 @@ async function writeMine(text, disk) {
     dirty = true;
     await saveNow();
   } else {
-    if (editor.value !== text) editor.value = text;
+    if (currentEditText() !== text) editor.value = viewText(text);
     dirty = true;
     refreshHighlight();
     refreshEditPreview();
@@ -4968,7 +4992,7 @@ async function applyMode(mode) {
     const source = docKind === 'rtf' ? parsed?.source ?? null
       : await invoke('read_source', { path: file }).catch(e => { showError(String(e)); return null; });
     if (file !== currentFile) return;
-    if (mode === 'rich' && docKind === 'html' && source !== null && !splitHtml(source)) {
+    if (mode === 'rich' && docKind === 'html' && source !== null && !splitHtml(viewText(source))) {
       toast('This page contains server code, so it can only be edited as HTML');
       mode = 'split';
     }
@@ -4976,7 +5000,7 @@ async function applyMode(mode) {
     if (source === null) mode = 'read';
     else if (mode === 'live') { liveDoc = source; liveDirty = false; }
     else if (mode === 'rich') { dirty = false; await richLoad(source, parsed); if (file !== currentFile) return; }
-    else { if (editor.value !== source) editor.value = source; dirty = false; saveState.textContent = ''; }
+    else { const text = viewText(source); if (editor.value !== text) editor.value = text; dirty = false; saveState.textContent = ''; }
   }
   viewMode = mode;
   editMode = mode === 'split';
@@ -5047,6 +5071,7 @@ const MENU_ACTIONS = {
   'export-rtf': () => exportAs('rtf'),
   'exit': async () => { if (await flushEdits()) invoke('quit'); },
   'new-rtf': () => newDocument('rtf'),
+  'new-text': () => newDocument('txt'),
   'new-html': () => newDocument('html'),
   'save': () => saveCurrent(),
   'duplicate': () => duplicateFile(),

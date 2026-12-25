@@ -7046,6 +7046,7 @@ dependencies = [
  "tracing-subscriber",
  "two-face",
  "unrar",
+ "url",
  "uuid",
  "walkdir 3.1.1",
  "zip 8.6.0",
