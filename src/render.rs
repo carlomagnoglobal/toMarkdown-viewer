@@ -720,6 +720,19 @@ pub fn render_note(md: &str, opts: &RenderOpts, depth: usize) -> String {
     inline_local_media(&html, opts)
 }
 
+/// A whole note. Its properties are not Markdown: rendered as such, the last
+/// one would be a heading, because of the "---" below it.
+pub fn render_document(md: &str, opts: &RenderOpts) -> String {
+    match to_markdown_mcp::obsidian::frontmatter::split(md) {
+        (Some(yaml), body) => format!(
+            "<pre class=\"properties\">{}</pre>\n{}",
+            crate::syntax::escape_html(yaml.trim()),
+            render_note(body, opts, 0)
+        ),
+        _ => render_note(md, opts, 0),
+    }
+}
+
 // ---- Per-block render cache (live editor: unchanged sibling blocks reuse
 // their rendered HTML instead of re-running the full pipeline) ----
 

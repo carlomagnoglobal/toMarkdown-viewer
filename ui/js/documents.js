@@ -1075,7 +1075,7 @@ document.addEventListener('keydown', viewerKey);
 // The outline goes where a note's headings are listed.
 function showContents(items, go, children, label) {
   const box = document.getElementById('toc-box');
-  box.innerHTML = '<div class="section-title">Contents</div><ul id="toc"></ul>';
+  box.innerHTML = '<ul id="toc"></ul>';
   (function add(list, depth) {
     for (const item of list) {
       const li = document.createElement('li');

@@ -181,6 +181,7 @@
     padding: 3px 6px; border-radius: 4px; cursor: pointer; color: var(--muted);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  #recents li small { margin-left: 8px; opacity: .7; }
   #recents li:hover { background: var(--hover); color: var(--fg); }
   ul.tree { list-style: none; padding-left: 14px; margin: 0; font-size: 13px; }
   ul.tree.root { padding-left: 0; }
@@ -311,10 +312,10 @@
   }
   #import-bar button:hover { background: var(--hover); }
   #import-bar .import-save-as { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
-  #tabs { display: flex; gap: 2px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+  #tabs { display: flex; flex-wrap: wrap; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
   #tabs button {
-    flex: 1; padding: 5px 2px; border: none; background: none; color: var(--muted);
-    cursor: pointer; font-size: 12px; border-bottom: 2px solid transparent;
+    flex: 1 0 auto; padding: 5px 1px; border: none; background: none; color: var(--muted);
+    cursor: pointer; font-size: 11px; border-bottom: 2px solid transparent;
   }
   #tabs button.active { color: var(--fg); border-bottom-color: var(--accent); }
   .pane { display: none; }
@@ -763,6 +764,7 @@
   #live-wrap.show { display: block; }
   #live-doc { max-width: 860px; margin: 0 auto; padding: 32px 40px 40vh; line-height: 1.6; }
   #live-doc .block { border-radius: 6px; padding: 2px 8px; margin: 0 -8px; cursor: text; }
+  #content .properties, #live-doc .properties, #edit-preview .properties { margin: 0 0 16px; padding: 6px 10px; background: none; border: 1px solid var(--border); color: var(--muted); font-size: 12px; white-space: pre-wrap; }
   #live-doc .block:hover { outline: 1px solid var(--border); }
   #live-doc .block.active { outline: 1px solid var(--accent); }
   #live-doc .block h1, #live-doc .block h2 { border-bottom: 1px solid var(--border); padding-bottom: .3em; }
@@ -965,6 +967,8 @@
     <div id="tabs">
       <button data-pane="vaults-pane">Vaults</button>
       <button data-pane="files-pane" class="active">Files</button>
+      <button data-pane="contents-pane">Contents</button>
+      <button data-pane="recent-pane">Recent</button>
       <button data-pane="search-pane">Search</button>
       <button data-pane="tags-pane">Tags</button>
       <button data-pane="tasks-pane">Tasks</button>
@@ -972,10 +976,10 @@
     <div id="vaults-pane" class="pane"><div id="vaults-list"></div><button id="vaults-open">Open another folder…</button></div>
     <div id="files-pane" class="pane active">
       <div id="pins-box"></div>
-      <div id="recents-box"></div>
-      <div id="toc-box"></div>
       <div id="tree-box"></div>
     </div>
+    <div id="contents-pane" class="pane"><div id="toc-box"></div></div>
+    <div id="recent-pane" class="pane"><div id="recents-box"></div></div>
     <div id="search-pane" class="pane">
       <input id="search-input" placeholder="Search vault… (Enter)" aria-label="Search vault">
       <select id="search-mode">
@@ -1615,19 +1619,22 @@ function getRecents() { try { return JSON.parse(localStorage.getItem('recents') 
 function addRecent(path, kind) {
   const recents = getRecents().filter(r => r.path !== path);
   recents.unshift({ path, kind });
-  localStorage.setItem('recents', JSON.stringify(recents.slice(0, 8)));
+  localStorage.setItem('recents', JSON.stringify(recents.slice(0, 30)));
   renderRecents();
 }
 function renderRecents() {
   const box = document.getElementById('recents-box');
   const recents = getRecents();
-  if (!recents.length) { box.innerHTML = ''; return; }
-  box.innerHTML = '<div class="section-title">Recent</div>';
+  if (!recents.length) { box.innerHTML = '<div class="empty-state">Files and folders you open are listed here.</div>'; return; }
+  box.innerHTML = '';
   const ul = document.createElement('ul');
   ul.id = 'recents';
   for (const r of recents) {
     const li = document.createElement('li');
-    li.textContent = r.path.split('/').pop() + (r.kind === 'dir' ? '/' : '');
+    const parts = r.path.split('/'), folder = document.createElement('small');
+    li.textContent = parts.pop() + (r.kind === 'dir' ? '/' : '');
+    folder.textContent = parts.pop() || '/'; // tells files with the same name apart
+    li.append(folder);
     li.title = r.path;
     li.onclick = () => r.kind === 'dir' ? openFolder(r.path) : openFile(r.path);
     ul.appendChild(li);
@@ -1639,8 +1646,8 @@ function renderRecents() {
 function buildToc(container = contentBox) {
   const box = document.getElementById('toc-box');
   const headings = container.querySelectorAll('h1, h2, h3, h4');
-  if (headings.length < 2) { box.innerHTML = ''; return; }
-  box.innerHTML = '<div class="section-title">Contents</div>';
+  if (!headings.length) { box.innerHTML = `<div class="empty-state">${currentFile ? 'This document has no headings or chapters.' : 'Open a document to see its contents.'}</div>`; return; }
+  box.innerHTML = '';
   const ul = document.createElement('ul');
   ul.id = 'toc';
   headings.forEach((h, i) => {
@@ -1648,11 +1655,31 @@ function buildToc(container = contentBox) {
     const li = document.createElement('li');
     const level = parseInt(h.tagName[1], 10);
     li.style.paddingLeft = (6 + (level - 1) * 12) + 'px';
-    li.textContent = h.textContent;
-    li.onclick = () => h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    li.textContent = li.title = h.textContent;
+    li.onclick = () => {
+      const same = [...headings].slice(0, i).filter(o => headingKey(o.textContent) === headingKey(h.textContent)).length;
+      const line = viewMode === 'split' && docKind === 'markdown' && headingLine(h.textContent, same);
+      if (line) goToLine(line);
+      else h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
     ul.appendChild(li);
   });
   box.appendChild(ul);
+}
+
+// The line in the editor of the nth heading with this text; 0 if it is not there.
+const headingKey = (text) => text.replace(/\]\([^)]*\)/g, '').replace(/<[^>]*>/g, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+function headingLine(text, nth) {
+  const key = headingKey(text), lines = editor.value.split('\n');
+  let fence = '', i = 0;
+  if (lines[0] === '---') i = lines.findIndex((l, n) => n && /^(---|\.\.\.)\s*$/.test(l)) + 1; // after the properties
+  for (; i < lines.length; i++) {
+    const mark = /^\s{0,3}(```+|~~~+)/.exec(lines[i])?.[1];
+    if (mark && !fence) fence = mark;
+    else if (mark && mark[0] === fence[0] && mark.length >= fence.length) fence = '';
+    else if (!fence && (/^[\s>]*#{1,4}\s/.test(lines[i]) || (lines[i].trim() && /^\s{0,3}(=+|-+)\s*$/.test(lines[i + 1] || ''))) && headingKey(lines[i]) === key && nth-- === 0) return i + 1;
+  }
+  return 0;
 }
 
 // ---- File tree ----
@@ -1682,7 +1709,7 @@ function renderTree(nodes, parentEl) {
         document.querySelectorAll('.node.selected').forEach(el => el.classList.remove('selected'));
         div.classList.add('selected');
         if (e.metaKey || e.ctrlKey) openInNewTab(n.path);
-        else openFile(n.path, false);
+        else openFile(n.path);
       };
     }
     li.appendChild(div);
@@ -3763,6 +3790,8 @@ const COMMANDS = [
   { label: 'Tab: Search Open Tabs', run: () => toggleTabsMenu(true) },
   { label: 'Tab: Reopen Closed', run: reopenTab },
   { label: 'Zen Mode (toggle sidebar)', run: toggleZen },
+  { label: 'Contents of This Document', run: () => { toggleSidebar(false); switchTab('contents-pane'); } },
+  { label: 'Recent Files', run: () => { toggleSidebar(false); switchTab('recent-pane'); } },
   { label: 'Toggle Left Bar', run: () => toggleSidebar() },
   { label: 'Switch Vault…', run: () => { toggleSidebar(false); switchTab('vaults-pane'); } },
   { label: 'Text Analysis: Whole Vault', run: () => showGraph('text') },
@@ -5600,6 +5629,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 renderRecents();
+buildToc();
 </script>
 <script src="image-zoom-ui.js"></script>
 </body>

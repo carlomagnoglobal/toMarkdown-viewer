@@ -21,6 +21,7 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Tables**: spreadsheets (.xlsx, .xlsm, .xlsb, .xls, .ods), CSV and TSV, SQLite databases, and Parquet, ORC and Avro files, with a row filter; large files open a page at a time
 - **ZIP archives** (.zip, .jar): look at the files inside or extract them; **video and audio** (.mp4, .webm, .mkv, .mov, .mp3, .wav and more), as far as the system has the codecs
 - **Web archives** (.mht, .mhtm, .mhtml) with their pictures, read and edited like web pages
+- **Left bar tabs** for vaults, files, the contents of the open document, recent files, search, tags and tasks
 - **File type settings** to choose how each extension opens
 - **Vault indexing** with co-occurrence analysis and word graphs
 - **Dark/Light/Sepia themes** with full keyboard navigation
