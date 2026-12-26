@@ -28,7 +28,7 @@ const KNOWN_TYPES = {
   latex: ['tex', 'cls', 'sty', 'bib', 'bst', 'ltx', 'dtx'],
   diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'stl', 'abc', 'musicxml', 'mxl'],
   html: ['html', 'htm', 'xhtml', 'mht', 'mhtm', 'mhtml'], rtf: ['rtf'], word: ['doc', 'docx', 'docm', 'dot', 'dotx', 'dotm', 'odt', 'ott'],
-  pdf: ['pdf'], postscript: ['ps', 'eps'], dvi: ['dvi'], djvu: ['djvu', 'djv'], ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2'],
+  pdf: ['pdf'], postscript: ['ps', 'eps'], dvi: ['dvi'], djvu: ['djvu', 'djv'], ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2', 'fbz', 'chm'],
   comic: ['cbz', 'cbr', 'cb7', 'cbt'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'tif', 'tiff', 'jxl', 'psd', 'psb', 'heic', 'heif'],
   font: ['ttf', 'otf', 'woff', 'woff2'],
 };
@@ -565,18 +565,19 @@ function setPosition(path, value) {
   all[path] = value;
   localStorage.setItem('positions', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-200))));
 }
+const CALIBRE_TYPES = ['kfx', 'chm']; // read by Calibre only
 async function openViewer(kind, path) {
   closeViewer();
   const mine = viewer = { close() {} };
   const current = () => viewer === mine;
-  if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${['word', 'latexpdf', 'djvu'].includes(kind) ? 'Converting' : 'Opening'}…</div>`;
+  if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${['word', 'latexpdf', 'djvu'].includes(kind) || CALIBRE_TYPES.includes(typeKey(path)) ? 'Converting' : 'Opening'}…</div>`;
   try {
     const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, playlist: openPlaylist, subtitle: openSubtitles, font: openFont }[kind];
     await open(path, mine, current, kind);
     if (current()) renderDocBar();
   } catch (e) {
     // Not for formats that are text themselves, or when a program is missing.
-    const text = ['pdf', 'postscript', 'latexpdf', 'ebook', 'html', 'csv', 'playlist', 'subtitle'].includes(kind) || /not installed/.test(e) ? ''
+    const text = ['pdf', 'postscript', 'latexpdf', 'html', 'csv', 'playlist', 'subtitle'].includes(kind) || typeKey(path) === 'fb2' || /not installed/.test(e) ? ''
       : await invoke('found_text', { path }).catch(() => '');
     if (!current()) return;
     closeViewer();
@@ -1094,18 +1095,29 @@ async function safeSection(url) {
   const text = type === 'text/html' ? '<!DOCTYPE html>' + doc.documentElement.outerHTML : new XMLSerializer().serializeToString(doc);
   return URL.createObjectURL(new Blob([text], { type }));
 }
+// A cut off FB2 file would open as an empty book. If some text is left, it is shown.
+function checkFictionBook(bytes) {
+  const start = new TextDecoder('latin1').decode(bytes.slice(0, 200));
+  let decoder;
+  try { decoder = new TextDecoder(start.match(/encoding=["']([\w-]+)/)?.[1] || 'utf-8'); } catch { decoder = new TextDecoder(); }
+  const doc = new DOMParser().parseFromString(decoder.decode(bytes), 'application/xml');
+  const text = [...doc.querySelectorAll('body p, body v')].some(p => !p.closest('parsererror') && p.textContent.trim());
+  if (!text && doc.querySelector('parsererror')) throw new Error('This FB2 file is damaged or incomplete.');
+}
 async function openEbook(path, me, current) {
   const { makeBook } = await import(new URL('vendor/foliate/view.js', document.baseURI).href);
   const load = async (convert) => {
     const bytes = await invoke('read_document', { path, convert });
     const name = convert ? 'book.epub' : path.split('/').pop().toLowerCase();
+    if (name.endsWith('.fb2')) checkFictionBook(bytes);
     return makeBook(new File([bytes], name));
   };
   let book;
-  if (typeKey(path) === 'kfx') book = await load('ebook');
+  if (CALIBRE_TYPES.includes(typeKey(path))) book = await load('ebook');
   else {
     try { book = await load(null); }
     catch (e) {
+      if (typeKey(path) === 'fb2') throw e.message;
       // Calibre reads more variants, if it is installed.
       book = await load('ebook').catch((e2) => { throw new Error(/needs Calibre/.test(e2) ? `${e?.message || e}. The book may be damaged or protected (DRM).` : String(e2)); });
     }
@@ -1136,13 +1148,21 @@ async function openEbook(path, me, current) {
   if (!current()) return;
   let size = parseInt(localStorage.getItem('bookFontSize'), 10) || 100;
   const style = () => {
-    const theme = getComputedStyle(document.documentElement);
-    view.renderer.setStyles?.(`html { color: ${theme.getPropertyValue('--fg')}; font-size: ${size}% !important; }
-      a:link { color: ${theme.getPropertyValue('--accent')}; } p, li { line-height: 1.5; } img, svg { max-width: 100%; }`);
+    const theme = getComputedStyle(document.documentElement), dark = theme.colorScheme === 'dark';
+    view.style.background = dark ? '#fff' : ''; // the margins
+    // Books are made for light paper: many have black text and do not say on what.
+    view.renderer.setStyles?.(`html { color-scheme: light; ${dark ? 'color: #1f2328; background: #fff' : 'color: ' + theme.getPropertyValue('--fg')}; font-size: ${size}% !important; }
+      a:link { color: ${dark ? '#0969da' : theme.getPropertyValue('--accent')}; } p, li { line-height: 1.5; } img, svg { max-width: 100%; }`);
   };
   view.addEventListener('load', ({ detail: { doc } }) => {
     doc.addEventListener('keydown', viewerKey);
     doc.addEventListener('keydown', forwardKey);
+    // Old help files move lines over each other, to suit their own browser.
+    if (typeKey(path) === 'chm') for (const el of doc.body?.querySelectorAll('*') || []) {
+      const { marginTop, marginBottom } = doc.defaultView.getComputedStyle(el);
+      if (parseFloat(marginTop) < 0) el.style.marginTop = '0';
+      if (parseFloat(marginBottom) < 0) el.style.marginBottom = '0';
+    }
   });
   view.addEventListener('external-link', (e) => {
     e.preventDefault();
