@@ -55,6 +55,19 @@ Download from the
 [latest release](https://github.com/carlomagnoglobal/toMarkdown-viewer/releases/latest):
 `.deb`, `.AppImage`, or `.rpm`, matching your distribution.
 
+### With Cargo
+If you use Rust, install it straight from this repository. It needs Rust 1.98+ and compiles for several minutes:
+```bash
+cargo install --git https://github.com/carlomagnoglobal/toMarkdown-viewer --tag gui-v0.6.6 --locked
+```
+Then start it with `to_markdown_gui`. On Debian and Ubuntu, install these first:
+```bash
+sudo apt install build-essential libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+```
+On Linux, audio and video files may not play in an app installed this way; the installers above include what they need.
+
+The `to_markdown_gui` package on crates.io is an older version (0.6.4): newer ones are larger than crates.io allows.
+
 ### Docker
 Run toMarkdown Viewer in Docker with browser-based access (works on any OS):
 ```bash
