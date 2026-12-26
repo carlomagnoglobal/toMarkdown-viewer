@@ -3,10 +3,10 @@
 // <pre class="diagram" data-diagram="kind">source</pre>. Here each becomes a
 // figure with its own tools. The libraries load when a diagram first needs them.
 const DIAGRAMS = {
-  mermaid: 'Mermaid', plantuml: 'PlantUML', dot: 'Graphviz', d2: 'D2', excalidraw: 'Excalidraw', geojson: 'Map', topojson: 'Map', stl: '3D model',
+  mermaid: 'Mermaid', plantuml: 'PlantUML', dot: 'Graphviz', d2: 'D2', excalidraw: 'Excalidraw', geojson: 'Map', topojson: 'Map', stl: '3D model', abc: 'Sheet music', musicxml: 'Sheet music',
 };
 // As in src/diagrams.rs.
-const DIAGRAM_LANGUAGES = { mermaid: 'mermaid', mmd: 'mermaid', plantuml: 'plantuml', puml: 'plantuml', uml: 'plantuml', dot: 'dot', graphviz: 'dot', gv: 'dot', d2: 'd2', excalidraw: 'excalidraw', geojson: 'geojson', topojson: 'topojson', stl: 'stl' };
+const DIAGRAM_LANGUAGES = { mermaid: 'mermaid', mmd: 'mermaid', plantuml: 'plantuml', puml: 'plantuml', uml: 'plantuml', dot: 'dot', graphviz: 'dot', gv: 'dot', d2: 'd2', excalidraw: 'excalidraw', geojson: 'geojson', topojson: 'topojson', stl: 'stl', abc: 'abc', musicxml: 'musicxml' };
 const DIAGRAM_TEMPLATES = [
   ['Flowchart', 'mermaid', 'flowchart TD\n    A[Start] --> B{Is it ready?}\n    B -->|Yes| C[Publish]\n    B -->|No| D[Fix it]\n    D --> B'],
   ['Sequence', 'mermaid', 'sequenceDiagram\n    actor User\n    User->>App: Open a note\n    App-->>User: Show it'],
@@ -21,6 +21,7 @@ const DIAGRAM_TEMPLATES = [
   ['Graphviz (DOT)', 'dot', 'digraph {\n    rankdir=LR\n    A -> B -> C\n    A -> C [label="direct"]\n}'],
   ['D2', 'd2', 'user: User {shape: person}\napp: App\nuser -> app: opens a note'],
   ['Map (GeoJSON)', 'geojson', '{\n  "type": "Feature",\n  "properties": { "name": "Rome" },\n  "geometry": { "type": "Point", "coordinates": [12.49, 41.89] }\n}'],
+  ['Sheet music (ABC)', 'abc', 'X: 1\nT: Scale\nM: 4/4\nL: 1/4\nK: C\nC D E F | G A B c |]'],
 ];
 
 // ---- Libraries ----
@@ -73,6 +74,16 @@ const loadWorld = () => lib('world', async () => {
     });
   });
 });
+
+const loadAbc = () => lib('abcjs', () => loadScript('abcjs/abcjs-basic-min.js'));
+const loadScores = () => lib('osmd', () => loadScript('osmd/opensheetmusicdisplay.min.js'));
+// Music is measured in the page while it is drawn.
+async function onStage(work) {
+  const stage = document.createElement('div');
+  stage.style.cssText = 'position:fixed;left:-99999px;top:0;width:820px;visibility:hidden';
+  document.body.append(stage);
+  try { return await work(stage); } finally { stage.remove(); }
+}
 
 // ---- Colors ----
 function rgbOf(color) {
@@ -181,6 +192,39 @@ const DRAW = {
     if (!elements.length) throw new Error('This drawing is empty');
     const svg = await exportToSvg({ elements, files: drawing.files || {}, exportPadding: 12, appState: { exportBackground: false, exportWithDarkMode: c.dark, viewBackgroundColor: drawing.appState?.viewBackgroundColor || '#ffffff' } });
     return new XMLSerializer().serializeToString(svg);
+  },
+  async abc(source, c) {
+    // Else words would be read as notes.
+    if (!/^\s*[A-Za-z]:/m.test(source)) throw new Error('This is not music in ABC notation: it has no fields such as "K: C"');
+    await loadAbc();
+    return onStage((stage) => {
+      const NS = 'http://www.w3.org/2000/svg', all = document.createElementNS(NS, 'svg');
+      const boxes = new ABCJS.TuneBook(source).tunes.map(() => stage.appendChild(document.createElement('div')));
+      const tunes = ABCJS.renderAbc(boxes, source, { staffwidth: 740, foregroundColor: c.fg, add_classes: true });
+      if (!tunes.some(t => t.lines.some(l => l.staff?.some(s => s.voices?.some(v => v.some(e => e.el_type === 'note')))))) throw new Error('There is no music in it');
+      // One picture with every tune of the file, below each other.
+      let y = 0, width = 0;
+      for (const svg of stage.querySelectorAll('svg')) {
+        const w = parseFloat(svg.getAttribute('width')), h = parseFloat(svg.getAttribute('height'));
+        svg.setAttribute('y', y);
+        svg.querySelectorAll('style').forEach(s => s.remove()); // for dragging notes
+        svg.style.cssText = '';
+        all.append(svg);
+        y += h;
+        width = Math.max(width, w);
+      }
+      all.setAttribute('viewBox', `0 0 ${width} ${y}`);
+      return new XMLSerializer().serializeToString(all);
+    });
+  },
+  async musicxml(source, c) {
+    await loadScores();
+    return onStage(async (stage) => {
+      const score = new opensheetmusicdisplay.OpenSheetMusicDisplay(stage, { backend: 'svg', autoResize: false, drawTitle: /<(work-title|movement-title|credit-words)\b[^>]*>\s*[^<\s]/.test(source), defaultColorMusic: c.fg, defaultColorLabel: c.fg, defaultColorTitle: c.fg });
+      try { await score.load(source); } catch (e) { throw new Error('This is not a MusicXML score, or it is damaged: ' + (e?.message || e)); }
+      score.render();
+      return new XMLSerializer().serializeToString(stage.querySelector('svg'));
+    });
   },
   geojson: async (source, c) => drawMap(featuresOf(JSON.parse(source)), c),
   async topojson(source, c) {
@@ -425,7 +469,7 @@ function makeFigure(kind, source, file, colors, fill) {
     figure.classList.toggle('old', !!d.svg);
     note.hidden = false;
     note.innerHTML = '<strong></strong><span></span>';
-    note.firstChild.textContent = is3d ? 'This model cannot be shown' : `This ${DIAGRAMS[kind] === 'Map' ? 'map' : DIAGRAMS[kind] + ' drawing'} cannot be shown`;
+    note.firstChild.textContent = is3d ? 'This model cannot be shown' : `This ${['Map', 'Sheet music'].includes(DIAGRAMS[kind]) ? DIAGRAMS[kind].toLowerCase() : DIAGRAMS[kind] + ' drawing'} cannot be shown`;
     note.lastChild.textContent = diagramError(kind, e);
     if (!d.svg && !is3d && !fill) code.hidden = false;
   };

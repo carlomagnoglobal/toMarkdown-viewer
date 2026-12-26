@@ -733,6 +733,19 @@
   .media-view { display: flex; align-items: center; justify-content: center; height: 100%; padding: 16px; box-sizing: border-box; }
   .media-view video { max-width: 100%; max-height: 100%; }
   .media-view audio { width: min(600px, 100%); }
+  .playlist-view { height: 100%; overflow: auto; padding: 20px 28px; box-sizing: border-box; background: var(--bg); color: var(--fg); }
+  .playlist-player:empty { display: none; }
+  .playlist-player { margin-bottom: 14px; color: var(--muted); }
+  .playlist-player video { max-width: 100%; max-height: 50vh; }
+  .playlist-player audio { width: min(600px, 100%); }
+  .playlist-view ol { margin: 0; padding-left: 2.5em; }
+  .playlist-view li::marker { color: var(--muted); }
+  .playlist-view li button { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+  .playlist-view li button:hover:enabled { background: var(--sidebar-bg); }
+  .playlist-view li button:disabled { cursor: default; color: var(--muted); }
+  .playlist-view li.playing button { color: var(--accent); font-weight: 600; }
+  .playlist-view small { grid-row: 2; color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
+  .playlist-view time { color: var(--muted); font-variant-numeric: tabular-nums; }
   .djvu-text { position: relative; height: 100%; overflow: auto; background: var(--sidebar-bg); outline: none; }
   .djvu-text section { width: min(900px, calc(100% - 32px)); margin: 12px auto; box-sizing: border-box; background: #fff; color: #1f2328; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
   .djvu-text svg { display: block; width: 100%; height: 100%; font-family: Georgia, 'Times New Roman', serif; }
@@ -2106,7 +2119,7 @@ async function openFile(path, remember = true, preserveScroll = false) {
     showXmlTree();
     postRender(contentBox);
     document.title = r.title + ' — toMarkdown Viewer';
-    document.getElementById('stats').textContent = ['image', 'hex', ...VIEWER_KINDS].includes(r.kind) && !['html', 'csv'].includes(r.kind) ? formatFileSize(r.size)
+    document.getElementById('stats').textContent = ['image', 'hex', ...VIEWER_KINDS].includes(r.kind) && !['html', 'csv', 'playlist'].includes(r.kind) ? formatFileSize(r.size)
       : `${r.words.toLocaleString()} words · ${r.chars.toLocaleString()} chars · ~${Math.ceil(r.chars / 4).toLocaleString()} tokens (est.) · ~${r.read_minutes} min read`
         + (r.editable ? '' : ' · read-only');
     buildToc();

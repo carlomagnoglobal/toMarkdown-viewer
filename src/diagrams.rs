@@ -18,6 +18,8 @@ pub fn kind_of_language(lang: &str) -> Option<&'static str> {
         "geojson" => "geojson",
         "topojson" => "topojson",
         "stl" => "stl",
+        "abc" => "abc",
+        "musicxml" => "musicxml",
         _ => return None,
     })
 }
@@ -38,6 +40,9 @@ pub fn kind_of_file(path: &Path) -> Option<&'static str> {
         "md" if name.ends_with(".excalidraw.md") || is_excalidraw_note(&head(path)) => "excalidraw",
         "geojson" => "geojson",
         "topojson" => "topojson",
+        "abc" => "abc",
+        "musicxml" => "musicxml",
+        "mxl" => return Some("musicxml"), // compressed
         "stl" => return Some("stl"), // may be binary
         _ => return None,
     };
@@ -47,7 +52,7 @@ pub fn kind_of_file(path: &Path) -> Option<&'static str> {
 /// Whether an embed such as "![[plan.d2]]" names a diagram.
 pub fn is_diagram_name(name: &str) -> bool {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
-    ["mermaid", "mmd", "plantuml", "puml", "pu", "iuml", "wsd", "gv", "dot", "d2", "excalidraw", "geojson", "topojson", "stl"].contains(&ext.as_str())
+    ["mermaid", "mmd", "plantuml", "puml", "pu", "iuml", "wsd", "gv", "dot", "d2", "excalidraw", "geojson", "topojson", "stl", "abc", "musicxml"].contains(&ext.as_str())
 }
 
 /// For a file the user chose to open as a diagram.
@@ -57,6 +62,10 @@ pub fn guess_kind(path: &Path) -> &'static str {
         let text = start.trim_start();
         if text.starts_with("@start") {
             "plantuml"
+        } else if text.starts_with("X:") {
+            "abc"
+        } else if text.contains("<score-partwise") || text.contains("<score-timewise") {
+            "musicxml"
         } else if is_dot(text) {
             "dot"
         } else if text.starts_with('{') {
@@ -135,7 +144,7 @@ mod tests {
             assert_eq!(kind_of_file(&file), kind, "{name}");
         }
         let file = dir.path().join("k.txt");
-        for (text, kind) in [("@startuml", "plantuml"), ("digraph {}", "dot"), ("{\"type\":\"Topology\"}", "topojson"), ("graph TD\nA-->B", "mermaid")] {
+        for (text, kind) in [("@startuml", "plantuml"), ("digraph {}", "dot"), ("X:1\nK:C\nC", "abc"), ("<?xml?><score-partwise>", "musicxml"), ("{\"type\":\"Topology\"}", "topojson"), ("graph TD\nA-->B", "mermaid")] {
             std::fs::write(&file, text).unwrap();
             assert_eq!(guess_kind(&file), kind, "{text}");
         }

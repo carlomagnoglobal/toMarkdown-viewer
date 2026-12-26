@@ -25,6 +25,7 @@ mod file_types;
 mod fonts;
 mod image_zoom;
 mod logging;
+mod media;
 mod render;
 mod rtf;
 mod state;
@@ -108,7 +109,7 @@ struct Rendered {
     chars: usize,
     read_minutes: usize,
     /// "markdown", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
-    /// "comic", "pdf", "postscript", "dvi", "djvu", "djvutext", "latexpdf", "word", "table",
+    /// "comic", "playlist", "pdf", "postscript", "dvi", "djvu", "djvutext", "latexpdf", "word", "table",
     /// "csv", "zip" or "media".
     kind: &'static str,
     /// Whether the source can be edited and saved without losing data.
@@ -167,8 +168,16 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         }
         Some("diagram") => {
             let kind = diagrams::guess_kind(&p);
+            if file_types::extension_of(&p) == "mxl" {
+                let source = media::compressed_score(&p)?;
+                return Ok(rendered(diagrams::file_placeholder(kind, &p, &source), &source, "diagram", false));
+            }
             let (source, utf8) = if kind == "stl" { (String::new(), false) } else { read_text_lossless(&p)? };
             return Ok(rendered(diagrams::file_placeholder(kind, &p, &source), &source, "diagram", can_edit && utf8));
+        }
+        Some("playlist") => {
+            let (source, utf8) = read_text_lossless(&p)?;
+            return Ok(rendered(String::new(), &source, "playlist", can_edit && utf8));
         }
         // The frontend loads these itself.
         Some("table") => return Ok(rendered(String::new(), "", "table", false)),
@@ -270,7 +279,8 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
         "db" | "db3" | "sqlite" | "sqlite3" if starts_with(tables::SQLITE_MAGIC) => "table",
         "csv" | "tsv" => "csv",
         "zip" | "jar" => "zip",
-        "mp4" | "m4v" | "mov" | "webm" | "mkv" | "mp3" | "m4a" | "aac" | "ogg" | "opus" | "flac" | "wav" => "media",
+        ext if media::EXTENSIONS.contains(&ext) => "media",
+        "m3u" | "m3u8" | "pls" => "playlist",
         "dvi" => "dvi",
         "svg" => "image",
         "ttf" | "otf" | "woff" | "woff2" => "font",
@@ -338,6 +348,21 @@ async fn read_document(path: String, convert: Option<String>) -> Result<tauri::i
 #[tauri::command]
 async fn font_info(path: String) -> Result<Option<fonts::FontInfo>, String> {
     blocking(move || Ok(fonts::info(&std::fs::read(&path).map_err(|e| e.to_string())?))).await
+}
+
+/// The size of a video or audio file, or why it cannot be played.
+#[tauri::command]
+async fn media_check(path: String) -> Result<u64, String> {
+    blocking(move || media::check(Path::new(&path))).await
+}
+
+#[tauri::command]
+async fn playlist_tracks(path: String) -> Result<Vec<media::Track>, String> {
+    blocking(move || {
+        let p = Path::new(&path);
+        Ok(media::playlist(p, &read_text_lossless(p)?.0))
+    })
+    .await
 }
 
 /// The text in a file that its viewer cannot show; empty if there is none.
@@ -2496,6 +2521,12 @@ fn word_graph_notes(root: String, word: String) -> Result<Vec<String>, String> {
 }
 
 fn main() {
+    // With some graphics drivers WebKitGTK's shortcut for video only shows
+    // black, while the sound and time go on. Before any thread starts.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_GST_DMABUF_SINK_DISABLED").is_none() {
+        std::env::set_var("WEBKIT_GST_DMABUF_SINK_DISABLED", "1");
+    }
     use tauri::Manager;
 
     // Initialize logging to default location
@@ -2558,7 +2589,7 @@ fn main() {
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
             text_metrics, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
             file_stamp, save_document, backup_text, backup_file, read_rtf, parse_rtf, read_document,
-            comic_pages, comic_page, found_text, font_info, save_picture, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
+            comic_pages, comic_page, found_text, media_check, playlist_tracks, font_info, save_picture, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
             word_graph_data, index_vault_words, delta_index_vault_words, word_graph_notes,
             commands::file_ops::duplicate_file, commands::file_ops::create_markdown_note,
             commands::preview::get_file_preview,
@@ -2767,7 +2798,7 @@ mod tests {
             let r = open_file(p.display().to_string(), None, open_as.map(String::from));
             tauri::async_runtime::block_on(r).unwrap()
         };
-        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code")] {
+        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code")] {
             assert_eq!(open(name, b"x", None).kind, kind, "{name}");
         }
         let rtf = open("a.rtf", br"{\rtf1 one two\par}", None);
