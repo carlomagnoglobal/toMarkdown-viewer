@@ -11,6 +11,8 @@ Everything the app draws with is here, so it works without internet.
 | `excalidraw/` | @excalidraw/excalidraw | 0.18.1 | MIT |
 | `three/` | three.js, with its loaders for models and OrbitControls; Draco decoder | 0.188.0 | MIT; Apache-2.0 |
 | `occt/` | occt-import-js, with Open CASCADE (STEP and IGES), unchanged | 0.0.23 | LGPL-2.1 |
+| `h5wasm/` | h5wasm, with HDF5 (HDF5 and NetCDF-4) | 0.11.1 | NIST and HDF5 licenses (BSD-style) |
+| `togeojson/` | @tmcw/togeojson (GPX and KML), unchanged | 7.1.4 | BSD-2-Clause |
 | `dxf/` | dxf (parser) | 5.3.1 | MIT |
 | `maps/` | topojson-client; world-atlas (Natural Earth) | 3.1.0; 2.0.2 | ISC; public domain data |
 | `abcjs/` | abcjs (sheet music in ABC notation) | 6.7.3 | MIT |
@@ -18,7 +20,7 @@ Everything the app draws with is here, so it works without internet.
 | `lz-string/` | lz-string | 1.5.0 | MIT |
 | `katex/`, `pdfjs/`, `foliate/` | KaTeX, PDF.js, foliate-js | | MIT, Apache-2.0, MIT |
 
-`excalidraw/`, `three/three-models.js`, `dxf/dxf.js` and `maps/topojson.js` were bundled with esbuild.
+`excalidraw/`, `three/three-models.js`, `dxf/dxf.js`, `h5wasm/h5wasm.js` and `maps/topojson.js` were bundled with esbuild.
 In `excalidraw/`, other interface languages, the Mermaid importer and the large
 Chinese font are left out, and the fallback address for fonts is this folder
 instead of a website.

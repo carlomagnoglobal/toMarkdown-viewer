@@ -720,6 +720,32 @@
   .xml-row.attribute .xml-name { color: #b3541e; }
   .xml-row.comment { color: var(--muted); font-style: italic; }
   .xml-error { padding: 8px 12px; margin-bottom: 12px; border: 1px solid #c33; border-radius: 6px; font-size: 13px; }
+  .science { display: flex; height: 100%; background: var(--bg); color: var(--fg); }
+  .science-list { flex: none; width: 250px; overflow: auto; padding: 8px 6px; box-sizing: border-box; border-right: 1px solid var(--border); }
+  .science-list button { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 4px 10px; border: 0; border-radius: 5px; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+  .science-list button:hover { background: var(--hover); }
+  .science-list button.active { background: var(--active); }
+  .science-list button.group span { font-weight: 600; }
+  .science-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .science-list small { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); line-height: 1.6; }
+  .science-main { flex: 1; min-width: 0; overflow: auto; padding: 16px 22px 30px; box-sizing: border-box; }
+  .science-main h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+  .science-main h3 { margin: 20px 0 6px; font-size: 13px; }
+  .science-about { margin: 4px 0 10px; color: var(--muted); font-size: 13px; }
+  .science-sliders label { display: grid; grid-template-columns: minmax(70px, auto) minmax(80px, 260px) 1fr; align-items: center; gap: 10px; max-width: 640px; font-size: 13px; }
+  .science-sliders output { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .science-picture canvas { display: block; max-width: 100%; }
+  .science-hover { min-height: 18px; margin-top: 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .science-scale { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+  .science-scale i { width: 180px; height: 10px; border: 1px solid var(--border); border-radius: 2px; }
+  .science-scale small { color: var(--muted); }
+  .science-values .table-scroll { max-height: 420px; border: solid var(--border); border-width: 1px 0 0 1px; width: fit-content; max-width: 100%; }
+  .science-pages { margin-bottom: 6px; color: var(--muted); font-size: 12px; }
+  .science-pages button { padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--fg); cursor: pointer; }
+  .science-pages button:disabled { opacity: .4; cursor: default; }
+  .science-notes { border-collapse: collapse; font-size: 13px; }
+  .science-notes th, .science-notes td { padding: 3px 14px 3px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .science-notes th { min-width: 110px; font-weight: 600; }
   .table-view { display: flex; flex-direction: column; height: 100%; }
   .table-scroll { flex: 1; overflow: auto; outline: none; }
   .table-scroll table { border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -1490,6 +1516,8 @@
 <script src="js/documents.js"></script>
 <script src="js/diagrams.js"></script>
 <script src="js/models.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/science.js"></script>
 <script src="js/search.js"></script>
 <script src="js/move.js"></script>
 <script>

@@ -3,7 +3,7 @@
 // <pre class="diagram" data-diagram="kind">source</pre>. Here each becomes a
 // figure with its own tools. The libraries load when a diagram first needs them.
 const DIAGRAMS = {
-  mermaid: 'Mermaid', plantuml: 'PlantUML', dot: 'Graphviz', d2: 'D2', excalidraw: 'Excalidraw', geojson: 'Map', topojson: 'Map', stl: '3D model', model: '3D model', dxf: 'CAD drawing', abc: 'Sheet music', musicxml: 'Sheet music',
+  mermaid: 'Mermaid', plantuml: 'PlantUML', dot: 'Graphviz', d2: 'D2', excalidraw: 'Excalidraw', geojson: 'Map', topojson: 'Map', gpx: 'Map', kml: 'Map', gml: 'Map', wkt: 'Map', stl: '3D model', model: '3D model', dxf: 'CAD drawing', abc: 'Sheet music', musicxml: 'Sheet music',
 };
 // As in src/diagrams.rs.
 const DIAGRAM_LANGUAGES = { mermaid: 'mermaid', mmd: 'mermaid', plantuml: 'plantuml', puml: 'plantuml', uml: 'plantuml', dot: 'dot', graphviz: 'dot', gv: 'dot', d2: 'd2', excalidraw: 'excalidraw', geojson: 'geojson', topojson: 'topojson', stl: 'stl', abc: 'abc', musicxml: 'musicxml' };
@@ -226,6 +226,10 @@ const DRAW = {
       return new XMLSerializer().serializeToString(stage.querySelector('svg'));
     });
   },
+  gpx: async (source, c) => drawMap(await readTracks(source, 'gpx'), c),
+  kml: async (source, c) => drawMap(await readTracks(source, 'kml'), c),
+  gml: async (source, c) => drawMap(readGml(source), c),
+  wkt: async (source, c) => drawMap(readWkt(source), c),
   geojson: async (source, c) => drawMap(featuresOf(JSON.parse(source)), c),
   async topojson(source, c) {
     const topology = JSON.parse(source), { feature } = await loadTopojson();
@@ -258,16 +262,18 @@ function featuresOf(json) {
   return json.coordinates ? [{ geometry: json, properties: {} }] : [];
 }
 async function drawMap(features, c) {
+  // `system`: not degrees, so without the world and its lines.
+  const flat = features.system, project = flat ? ([x, y]) => [x, -y] : mercator;
   const parts = features.map(({ geometry: { type, coordinates: at }, properties }) => ({
     properties,
-    points: (type === 'Point' ? [at] : type === 'MultiPoint' ? at : []).map(mercator),
-    lines: (type === 'LineString' ? [at] : type === 'MultiLineString' ? at : []).map(l => l.map(mercator)),
-    areas: polygonsOf({ type, coordinates: at }).map(rings => rings.map(r => r.map(mercator))),
+    points: (type === 'Point' ? [at] : type === 'MultiPoint' ? at : []).map(project),
+    lines: (type === 'LineString' ? [at] : type === 'MultiLineString' ? at : []).map(l => l.map(project)),
+    areas: polygonsOf({ type, coordinates: at }).map(rings => rings.map(r => r.map(project))),
   }));
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const p of parts) for (const [x, y] of [...p.points, ...p.lines.flat(), ...p.areas.flat(2)]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   if (!Number.isFinite(x0 + y0 + x1 + y1)) throw new Error('There are no places in this map');
-  const W = 800, H = 440, least = x1 - x0 + y1 - y0 < 1e-9 ? 0.05 : 0.00002; // around one place: its country
+  const W = 800, H = 440, least = flat ? (x1 - x0 + y1 - y0) / 1000 || 1 : x1 - x0 + y1 - y0 < 1e-9 ? 0.05 : 0.00002; // around one place: its country
   const scale = Math.min((W - 90) / Math.max(x1 - x0, least), (H - 90) / Math.max(y1 - y0, least * H / W));
   const left = (x0 + x1) / 2 - W / 2 / scale, top = (y0 + y1) / 2 - H / 2 / scale;
   const X = (x) => +((x - left) * scale).toFixed(1), Y = (y) => +((y - top) * scale).toFixed(1);
@@ -280,16 +286,22 @@ async function drawMap(features, c) {
   const add = (to, tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) if (attrs[k] != null) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; to.append(e); return e; };
   const svg = add(document.createDocumentFragment(), 'svg', { viewBox: `0 0 ${W} ${H}`, 'font-family': 'system-ui, sans-serif', 'font-size': 11 });
   add(svg, 'rect', { width: W, height: H, rx: 6, fill: c.soft });
-  const near = (await loadWorld()).filter(({ box: b }) => b[2] > left && b[0] < left + W / scale && b[3] > top && b[1] < top + H / scale);
+  if (flat) {
+    const wide = W / scale, step = [1, 2, 5, 10].map(n => n * 10 ** Math.floor(Math.log10(wide / 5))).find(n => wide / n <= 7), name = (v) => String(+v.toPrecision(10));
+    for (let v = Math.ceil(left / step) * step; v <= left + wide; v += step) { const x = X(v); add(svg, 'path', { d: `M${x} 0V${H}`, stroke: c.edge, 'stroke-width': .3, 'stroke-dasharray': '2 3' }); if (x > 20 && x < W - 60) add(svg, 'text', { x: x + 3, y: H - 6, fill: c.muted }, name(v)); }
+    for (let v = Math.ceil(top / step) * step; v <= top + H / scale; v += step) { const y = Y(v); add(svg, 'path', { d: `M0 ${y}H${W}`, stroke: c.edge, 'stroke-width': .3, 'stroke-dasharray': '2 3' }); if (y > 24 && y < H - 24) add(svg, 'text', { x: 5, y: y - 3, fill: c.muted }, name(-v)); }
+    add(svg, 'text', { x: W - 10, y: 16, 'text-anchor': 'end', fill: c.muted }, flat);
+  }
+  const near = flat ? [] : (await loadWorld()).filter(({ box: b }) => b[2] > left && b[0] < left + W / scale && b[3] > top && b[1] < top + H / scale);
   add(svg, 'path', { d: path(near.map(r => r.points), true), fill: c.land, stroke: c.edge, 'stroke-width': .5, 'fill-rule': 'evenodd' });
   // Lines of longitude and latitude, about five each way.
-  const span = W / scale * 360, step = [60, 30, 20, 10, 5, 2, 1, .5, .2, .1, .05, .02, .01, .005, .002, .001, .0005].find(s => span / s >= 4) || .0002, digits = Math.max(0, -Math.floor(Math.log10(step)));
-  for (let lon = Math.ceil((left * 360 - 180) / step) * step; lon <= (left + W / scale) * 360 - 180; lon += step) {
+  const span = flat ? Infinity : W / scale * 360, step = [60, 30, 20, 10, 5, 2, 1, .5, .2, .1, .05, .02, .01, .005, .002, .001, .0005].find(s => span / s >= 4) || .0002, digits = Math.max(0, -Math.floor(Math.log10(step)));
+  if (!flat) for (let lon = Math.ceil((left * 360 - 180) / step) * step; lon <= (left + W / scale) * 360 - 180; lon += step) {
     const x = X((lon + 180) / 360);
     add(svg, 'path', { d: `M${x} 0V${H}`, stroke: c.edge, 'stroke-width': .3, 'stroke-dasharray': '2 3' });
     if (x > 20 && x < W - 60) add(svg, 'text', { x: x + 3, y: H - 6, fill: c.muted }, Math.abs(lon).toFixed(digits) + '°' + (lon < -1e-9 ? 'W' : lon > 1e-9 ? 'E' : ''));
   }
-  for (let lat = Math.ceil(latitudeAt(Math.min(1, top + H / scale)) / step) * step; lat <= latitudeAt(Math.max(0, top)); lat += step) {
+  if (!flat) for (let lat = Math.ceil(latitudeAt(Math.min(1, top + H / scale)) / step) * step; lat <= latitudeAt(Math.max(0, top)); lat += step) {
     const y = Y(mercator([0, lat])[1]);
     add(svg, 'path', { d: `M0 ${y}H${W}`, stroke: c.edge, 'stroke-width': .3, 'stroke-dasharray': '2 3' });
     if (y > 14 && y < H - 24) add(svg, 'text', { x: 5, y: y - 3, fill: c.muted }, Math.abs(lat).toFixed(digits) + '°' + (lat < -1e-9 ? 'S' : lat > 1e-9 ? 'N' : ''));
