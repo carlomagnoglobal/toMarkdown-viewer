@@ -24,6 +24,7 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Tables**: spreadsheets (.xlsx, .xlsm, .xlsb, .xls, .ods), CSV and TSV, SQLite databases, and Parquet, ORC and Avro files, with a row filter; large files open a page at a time
 - **ZIP archives** (.zip, .jar): look at the files inside or extract them; **video and audio** (.mp4, .webm, .mkv, .mov, .avi, .mpeg, .mp3, .wav and more), as far as the system has the codecs, with a clear message when there is nothing to play
 - **Playlists** (.m3u, .m3u8, .pls): their tracks in order; the ones on your computer play in the app, and the text can be edited
+- **Subtitles** (.srt, .vtt, .ass, .ssa, .ttml, .dfxp, .itt, .smi, .scc, .sbv): every text with its times, speaker, colors and styles; the source can be edited
 - **Sheet music** in ABC notation (.abc, and `abc` blocks in notes) and MusicXML (.musicxml, .mxl). LilyPond files (.ly) open as source
 - **Web archives** (.mht, .mhtm, .mhtml) with their pictures, read and edited like web pages
 - **Left bar tabs** for vaults, files, the contents of the open document, recent files, search, tags and tasks

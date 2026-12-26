@@ -67,6 +67,7 @@ tiktoken-rs = "0.12"
 jxl-oxide = { version = "0.12", features = ["image"] }
 ttf-parser = "0.25.1"
 brotli-decompressor = "6.4.2"
+roxmltree = "0.21"
 tiff = { version = "0.11", features = ["zstd", "webp"] }
 
 # Renames that never replace a file.

@@ -29,6 +29,7 @@ mod media;
 mod render;
 mod rtf;
 mod state;
+mod subtitles;
 mod diagrams;
 mod syntax;
 mod vault;
@@ -109,7 +110,7 @@ struct Rendered {
     chars: usize,
     read_minutes: usize,
     /// "markdown", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
-    /// "comic", "playlist", "pdf", "postscript", "dvi", "djvu", "djvutext", "latexpdf", "word", "table",
+    /// "comic", "playlist", "subtitle", "pdf", "postscript", "dvi", "djvu", "djvutext", "latexpdf", "word", "table",
     /// "csv", "zip" or "media".
     kind: &'static str,
     /// Whether the source can be edited and saved without losing data.
@@ -178,6 +179,10 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         Some("playlist") => {
             let (source, utf8) = read_text_lossless(&p)?;
             return Ok(rendered(String::new(), &source, "playlist", can_edit && utf8));
+        }
+        Some("subtitle") => {
+            let (source, utf8) = subtitles::decode(&std::fs::read(&p).map_err(|e| e.to_string())?);
+            return Ok(rendered(String::new(), &source, "subtitle", can_edit && utf8));
         }
         // The frontend loads these itself.
         Some("table") => return Ok(rendered(String::new(), "", "table", false)),
@@ -281,6 +286,14 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
         "zip" | "jar" => "zip",
         ext if media::EXTENSIONS.contains(&ext) => "media",
         "m3u" | "m3u8" | "pls" => "playlist",
+        ext if subtitles::EXTENSIONS.contains(&ext) => "subtitle",
+        // Their extensions are also used for other things.
+        ext @ ("smi" | "sami" | "scc" | "xml") => {
+            let mut start = Vec::new();
+            let _ = std::fs::File::open(p).and_then(|f| f.take(4096).read_to_end(&mut start));
+            if !subtitles::is_subtitle_content(ext, &start) { return None; }
+            "subtitle"
+        }
         "dvi" => "dvi",
         "svg" => "image",
         "ttf" | "otf" | "woff" | "woff2" => "font",
@@ -361,6 +374,15 @@ async fn playlist_tracks(path: String) -> Result<Vec<media::Track>, String> {
     blocking(move || {
         let p = Path::new(&path);
         Ok(media::playlist(p, &read_text_lossless(p)?.0))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_subtitles(path: String) -> Result<subtitles::Subtitles, String> {
+    blocking(move || {
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        subtitles::parse(&file_types::extension_of(Path::new(&path)), &subtitles::decode(&bytes).0)
     })
     .await
 }
@@ -2589,7 +2611,7 @@ fn main() {
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
             text_metrics, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
             file_stamp, save_document, backup_text, backup_file, read_rtf, parse_rtf, read_document,
-            comic_pages, comic_page, found_text, media_check, playlist_tracks, font_info, save_picture, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
+            comic_pages, comic_page, found_text, media_check, playlist_tracks, read_subtitles, font_info, save_picture, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
             word_graph_data, index_vault_words, delta_index_vault_words, word_graph_notes,
             commands::file_ops::duplicate_file, commands::file_ops::create_markdown_note,
             commands::preview::get_file_preview,
@@ -2798,12 +2820,15 @@ mod tests {
             let r = open_file(p.display().to_string(), None, open_as.map(String::from));
             tauri::async_runtime::block_on(r).unwrap()
         };
-        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code")] {
+        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.srt", "subtitle"), ("a.VTT", "subtitle"), ("a.ass", "subtitle"), ("a.dfxp", "subtitle"), ("a.smi", "code"), ("a.scc", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code")] {
             assert_eq!(open(name, b"x", None).kind, kind, "{name}");
         }
         let rtf = open("a.rtf", br"{\rtf1 one two\par}", None);
         assert_eq!((rtf.kind, rtf.words, rtf.editable), ("rtf", 2, true));
         assert_eq!(open("a.doc", br"{\rtf1 one\par}", None).kind, "rtf");
+        assert_eq!(open("a.smi", b"<SAMI>", None).kind, "subtitle");
+        assert_eq!(open("a.scc", b"Scenarist_SCC V1.0", None).kind, "subtitle");
+        assert_eq!(open("a.xml", b"<tt xmlns=\"http://www.w3.org/ns/ttml\"/>", None).kind, "subtitle");
         assert_eq!(open("a.html", b"<p>", Some("code")).kind, "code");
         assert_eq!(open("a.html", b"<p>", Some("text")).kind, "code");
         assert_eq!(open("a.txt", b"# hi", Some("markdown")).kind, "markdown");
