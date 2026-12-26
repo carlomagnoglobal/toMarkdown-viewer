@@ -685,7 +685,7 @@ async function openTable(path, me, current) {
         } else if (c === null) { if (t.columns.some(k => k.kind)) { el.textContent = 'NULL'; el.className = 'null'; } }
         else {
           el.textContent = c;
-          if (/^-?\d[\d.,\s]*%?$/.test(c)) el.className = 'number';
+          if (/^\(?-?[^\p{L}\p{N}\s]{0,3}\s?-?\d[\d.,\s]*[^\p{L}\p{N}]{0,3}$/u.test(c)) el.className = 'number'; // also "$1.50", "2 €", "(3)"
           if (c.length > 40) el.title = c;
         }
         return el;
