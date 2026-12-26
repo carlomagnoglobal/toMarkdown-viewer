@@ -676,7 +676,7 @@ const saveItems = (d) => {
 // ---- Leaving the app: exports, rich copies, printing ----
 const diagramsReady = (container) => Promise.all([...container.querySelectorAll('figure.dg')].map(f => figures.get(f)?.done));
 async function exportedBody(container) {
-  await diagramsReady(container);
+  await Promise.all([diagramsReady(container), renderQueries(container)]);
   return bodyWithoutTools(container);
 }
 function bodyWithoutTools(container) {
@@ -689,6 +689,7 @@ function bodyWithoutTools(container) {
     else { const pre = document.createElement('pre'); pre.textContent = d?.source || ''; pre.style.textAlign = 'left'; out.append(pre); }
     figure.replaceWith(out);
   });
+  copy.querySelectorAll('.search-fold').forEach(b => b.remove());
   return copy.innerHTML;
 }
 async function printPage() {

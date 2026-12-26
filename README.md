@@ -23,6 +23,7 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **ZIP archives** (.zip, .jar): look at the files inside or extract them; **video and audio** (.mp4, .webm, .mkv, .mov, .mp3, .wav and more), as far as the system has the codecs
 - **Web archives** (.mht, .mhtm, .mhtml) with their pictures, read and edited like web pages
 - **Left bar tabs** for vaults, files, the contents of the open document, recent files, search, tags and tasks
+- **Vault search** like [Obsidian's](https://obsidian.md/help/plugins/search) (Ctrl+Shift+F): `OR`, `-`, "exact text", `/regex/`, `[property:value]`, and `file:`, `path:`, `tag:`, `line:`, `block:`, `section:` and `task:` operators, with sorting, search terms explained in plain words, and `query` blocks that show results inside a note
 - **File type settings** to choose how each extension opens
 - **Vault indexing** with co-occurrence analysis and word graphs
 - **Dark/Light/Sepia themes** with full keyboard navigation

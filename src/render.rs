@@ -576,6 +576,8 @@ fn md_to_html(md: &str) -> String {
                 let lang = lang.split_whitespace().next().unwrap_or("");
                 let html = if let Some(kind) = crate::diagrams::kind_of_language(lang) {
                     crate::diagrams::placeholder(kind, &code_buf)
+                } else if lang == "query" {
+                    format!("<div class=\"query-embed\" data-query=\"{}\"></div>", escape_html(code_buf.trim()))
                 } else if lang == "math" {
                     format!("<div class=\"math-block\" data-tex=\"{}\"></div>", percent_encode(&escape_html(code_buf.trim())))
                 } else {

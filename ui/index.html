@@ -319,10 +319,44 @@
   #tabs button.active { color: var(--fg); border-bottom-color: var(--accent); }
   .pane { display: none; }
   .pane.active { display: block; }
-  #search-pane input, #search-pane select {
-    width: 100%; margin-bottom: 6px; padding: 6px 8px; font-size: 13px;
-    border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg);
+  #search-box { margin-bottom: 8px; }
+  .search-line { display: flex; align-items: center; gap: 4px; }
+  .search-field { position: relative; display: flex; align-items: center; flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+  .search-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .search-field svg { flex: none; margin-left: 8px; color: var(--muted); }
+  #search-input { flex: 1; min-width: 0; padding: 6px; font-size: 13px; border: none; outline: none; background: none; color: var(--fg); }
+  #search-box button, #search-head button, .search-forget {
+    border: none; background: none; color: var(--muted); cursor: pointer; border-radius: 4px; padding: 3px 6px; font-size: 12px; line-height: 1.3;
   }
+  #search-box button:hover, #search-head button:hover, .search-forget:hover { background: var(--hover); color: var(--fg); }
+  #search-box .search-field button { margin-right: 3px; }
+  #search-box #search-case.on { background: var(--active); color: var(--accent); }
+  #search-box [hidden], #search-head[hidden], #search-explained[hidden] { display: none; }
+  #search-options { margin-top: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+  #search-options label { display: flex; align-items: center; gap: 6px; padding: 3px 0; cursor: pointer; }
+  #search-options input { margin: 0; }
+  .search-sort { min-width: 0; flex: 1; max-width: 100%; padding: 3px 4px; font-size: 11.5px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--fg); }
+  #search-head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+  #search-count { white-space: nowrap; }
+  #search-head .search-sort { flex: 0 1 auto; margin-left: auto; }
+  #search-explained { margin-bottom: 8px; padding: 6px 8px; border-radius: 6px; background: var(--code-bg); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
+  .search-forget { float: right; text-transform: none; letter-spacing: 0; font-weight: normal; }
+  .search-file { font-size: 12px; margin-bottom: 4px; }
+  .result.search-name { display: flex; align-items: baseline; gap: 3px; padding-left: 2px; }
+  .search-fold { flex: none; width: 16px; padding: 0; border: none; background: none; color: var(--muted); cursor: pointer; font-size: 10px; }
+  .search-title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .search-title .where { font-weight: normal; }
+  .search-badge { flex: none; color: var(--muted); font-size: 11px; }
+  .result.search-row { margin: 2px 0 3px 18px; padding: 4px 6px; border: 1px solid var(--border); background: var(--bg); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: hidden; }
+  .result.search-row:hover { background: var(--hover); }
+  .search-file mark { background: var(--mark-bg); color: inherit; border-radius: 2px; }
+  .empty-state.search-rest { padding: 0 0 4px 24px; text-align: left; font-size: 11px; }
+  .search-more-files { text-align: center; color: var(--accent); }
+  ::highlight(search-match) { background-color: #ffb300; color: #000; }
+  .query-embed { margin: 16px 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .query-title { display: flex; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--code-bg); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .query-title span { margin-left: auto; white-space: nowrap; color: var(--muted); font-weight: normal; }
+  .query-results { max-height: 420px; overflow-y: auto; padding: 8px; }
   .result { padding: 4px 6px; border-radius: 4px; cursor: pointer; font-size: 12px; margin-bottom: 2px; }
   .result:hover { background: var(--hover); }
   .result .where { color: var(--muted); font-size: 11px; }
@@ -1000,6 +1034,18 @@
         <label class="import-save-as"><input id="import-pick" type="checkbox">Save As…</label>
       </div>
     </div>
+    <div id="search-box" role="search">
+      <div class="search-line">
+        <div class="search-field">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input id="search-input" placeholder="Search" aria-label="Search the vault" title="Search the vault (Ctrl+Shift+F)" autocomplete="off" spellcheck="false">
+          <button id="search-clear" title="Clear" aria-label="Clear the search" hidden>✕</button>
+          <button id="search-case" title="Match case" aria-label="Match case">Aa</button>
+        </div>
+        <button id="search-more" title="More options" aria-label="More options" aria-expanded="false">•••</button>
+      </div>
+      <div id="search-options" hidden></div>
+    </div>
     <div id="tabs">
       <button data-pane="vaults-pane">Vaults</button>
       <button data-pane="files-pane" class="active">Files</button>
@@ -1017,15 +1063,13 @@
     <div id="contents-pane" class="pane"><div id="toc-box"></div></div>
     <div id="recent-pane" class="pane"><div id="recents-box"></div></div>
     <div id="search-pane" class="pane">
-      <input id="search-input" placeholder="Search vault… (Enter)" aria-label="Search vault">
-      <select id="search-mode">
-        <option value="text">Full text</option>
-        <option value="tag">Tag</option>
-        <option value="alias">Alias</option>
-        <option value="field">Frontmatter field</option>
-        <option value="semantic">Semantic (vectors)</option>
-      </select>
-      <div id="search-results"><div class="empty-state">Type a query and press Enter to search the vault.</div></div>
+      <div id="search-head" hidden>
+        <span id="search-count" role="status"></span>
+        <button id="search-menu" title="More" aria-label="More about these results">•••</button>
+        <select class="search-sort"></select>
+      </div>
+      <div id="search-explained" hidden></div>
+      <div id="search-results"><div class="empty-state">Open a vault to search it.</div></div>
     </div>
     <div id="tags-pane" class="pane"><div id="tags-list"><div class="empty-state">Open a vault to browse its tags.</div></div></div>
     <div id="tasks-pane" class="pane"><div id="tasks-list"><div class="empty-state">Open a vault to list its tasks.</div></div></div>
@@ -1367,6 +1411,7 @@
 <script src="js/text-tools.js"></script>
 <script src="js/documents.js"></script>
 <script src="js/diagrams.js"></script>
+<script src="js/search.js"></script>
 <script>
 const invoke = window.__TAURI__.core.invoke;
 const listen = window.__TAURI__.event.listen;
@@ -1390,6 +1435,7 @@ async function postRender(container) {
     }
   }
   renderDiagrams(container);
+  renderQueries(container);
   container.querySelectorAll('img').forEach(img => {
     // The in-pane image viewer handles its own click (it must distinguish a
     // click from a pan drag), so don't bind the naive opener on it.
@@ -1461,14 +1507,14 @@ function closeLightbox() {
 // ---- Shortcut cheat sheet ----
 const SHORTCUTS = [
   ['General', [['Cmd/Ctrl+K', 'Command palette'], ['Cmd/Ctrl+O / Cmd/Ctrl+P', 'Quick switcher'],
-    ['Cmd/Ctrl+,', 'Settings'], ['Cmd/Ctrl+Shift+Y', 'File types'], ['Cmd/Ctrl+Q', 'Exit'], ['? / F1', 'This cheat sheet'], ['Esc', 'Close overlay']]],
+    ['Cmd/Ctrl+Shift+F', 'Search the vault'], ['Cmd/Ctrl+,', 'Settings'], ['Cmd/Ctrl+Shift+Y', 'File types'], ['Cmd/Ctrl+Q', 'Exit'], ['? / F1', 'This cheat sheet'], ['Esc', 'Close overlay']]],
   ['View', [['Cmd/Ctrl+Shift+B', 'Show or hide the left bar'], ['Alt+Shift+Right / Left', 'Wider / narrower left bar'], ['Cmd/Ctrl+Shift+G', 'Graph'],
     ['Cmd/Ctrl+Shift+R', 'Reading view'], ['F11 / Cmd/Ctrl+Shift+Z', 'Zen mode'], ['Cmd/Ctrl+E', 'Toggle live editing'], ['Cmd/Ctrl+Shift+E', 'Toggle split source'],
     ['Cmd/Ctrl+=', 'Larger text'], ['Cmd/Ctrl+-', 'Smaller text'], ['Cmd/Ctrl+0', 'Reset text size']]],
   ['Files', [['Cmd/Ctrl+Shift+O', 'Open folder'], ['Cmd/Ctrl+Alt+O', 'Open file'], ['Cmd/Ctrl+N', 'New note'],
     ['Cmd/Ctrl+Alt+M', 'New text document'], ['Cmd/Ctrl+Alt+N', 'New rich text document'], ['Cmd/Ctrl+Shift+N', 'New web page'], ['Cmd/Ctrl+D', 'Daily note'],
     ['Cmd/Ctrl+S', 'Save'], ['Cmd/Ctrl+Shift+S', 'Duplicate file'], ['Cmd/Ctrl+Shift+H', 'Export HTML'],
-    ['Cmd/Ctrl+Shift+D', 'Export DOCX'], ['Cmd/Ctrl+Shift+F', 'Export RTF'], ['Cmd/Ctrl+P (menu)', 'Print']]],
+    ['Cmd/Ctrl+Shift+D', 'Export DOCX'], ['Cmd/Ctrl+Alt+F', 'Export RTF'], ['Cmd/Ctrl+P (menu)', 'Print']]],
   ['Tabs', [['Ctrl+Tab / Ctrl+PageDown', 'Next tab'], ['Ctrl+Shift+Tab / Ctrl+PageUp', 'Previous tab'],
     ['Cmd/Ctrl+1-9', 'Jump to tab N'], ['Cmd/Ctrl+Shift+A', 'Search open tabs'],
     ['Cmd/Ctrl+Shift+L', 'Full width for this tab'], ['Cmd/Ctrl+W', 'Close tab'], ['Cmd/Ctrl+Alt+W', 'Close other tabs'],
@@ -1770,6 +1816,7 @@ async function openFolder(root) {
     addRecent(root, 'dir');
     invoke('watch_tree', { root }).catch(() => {});
     window._tagCache = null;
+    resetSearch();
     const vaults = getVaults().filter(v => v !== root);
     vaults.unshift(root);
     localStorage.setItem('vaults', JSON.stringify(vaults.slice(0, 20)));
@@ -2518,6 +2565,7 @@ listen('tree-changed', (e) => {
   if (vaultMetrics) vaultMetrics.stale = true;
   clearTimeout(treeTimer);
   treeTimer = setTimeout(refreshTree, 500);
+  refreshSearch();
 });
 
 // ---- Toolbar actions ----
@@ -2563,53 +2611,10 @@ document.querySelectorAll('#tabs button').forEach(btn => {
     document.getElementById(btn.dataset.pane).classList.add('active');
     if (btn.dataset.pane === 'tags-pane') loadTags();
     if (btn.dataset.pane === 'tasks-pane') loadTasks();
+    if (btn.dataset.pane === 'search-pane') startSearch(true);
   };
 });
 function switchTab(pane) { document.querySelector(`#tabs button[data-pane="${pane}"]`).click(); }
-
-// ---- Vault search ----
-async function runSearch(query, mode) {
-  if (!currentFolder) { showError('Open a vault folder first.'); return; }
-  switchTab('search-pane');
-  document.getElementById('search-input').value = query;
-  document.getElementById('search-mode').value = mode;
-  const box = document.getElementById('search-results');
-  box.innerHTML = '<div class="section-title">Searching…</div>';
-  if (mode === 'semantic') {
-    try {
-      const hits = await invoke('semantic_search', { root: currentFolder, query });
-      box.innerHTML = hits.length
-        ? `<div class="section-title">${hits.length} chunk(s) by vector similarity</div>`
-        : '<div class="empty-state">No semantically similar chunks found.</div>';
-      for (const h of hits) {
-        const div = document.createElement('div');
-        div.className = 'result';
-        div.innerHTML = `<div>${escapeHtml(h.path.split('/').pop())}${h.heading ? ' › ' + escapeHtml(h.heading) : ''} (${h.score.toFixed(2)})</div><div class="where">${escapeHtml(h.snippet)}</div>`;
-        div.onclick = () => openFile(h.path);
-        box.appendChild(div);
-      }
-    } catch (e) { box.innerHTML = ''; showError(String(e)); }
-    return;
-  }
-  try {
-    const r = await invoke('vault_search', { root: currentFolder, query, mode });
-    const hits = r.hits || [];
-    box.innerHTML = hits.length
-      ? `<div class="section-title">${hits.length} hit(s)</div>`
-      : `<div class="empty-state">No matches for “${escapeHtml(query)}”. Try another mode or query.</div>`;
-    for (const h of hits) {
-      const div = document.createElement('div');
-      div.className = 'result';
-      const where = h.context ? h.context : (h.tag ? '#' + h.tag : (h.alias || h.value || ''));
-      div.innerHTML = `<div>${escapeHtml(h.note)}${h.line ? ':' + h.line : ''}</div><div class="where">${escapeHtml(where)}</div>`;
-      div.onclick = () => openFile(currentFolder + '/' + h.note);
-      box.appendChild(div);
-    }
-  } catch (e) { box.innerHTML = ''; showError(String(e)); }
-}
-document.getElementById('search-input').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') runSearch(e.target.value, document.getElementById('search-mode').value);
-});
 
 // ---- Tag browser ----
 async function loadTags() {
@@ -3811,8 +3816,8 @@ const COMMANDS = [
   { label: 'Quick Switcher', run: openSwitcher },
   { label: 'Graph: Global', run: () => showGraph('global') },
   { label: 'Graph: Current Note', run: () => showGraph('current') },
-  { label: 'Search Vault', run: () => { switchTab('search-pane'); document.getElementById('search-input').focus(); } },
-  { label: 'Semantic Search', run: () => { switchTab('search-pane'); document.getElementById('search-mode').value = 'semantic'; document.getElementById('search-input').focus(); } },
+  { label: 'Search Vault', run: openSearch },
+  { label: 'Search by Meaning', run: () => { setSearchOption('semantic', true, false); openSearch(); } },
   { label: 'Rename Note (rewrites links)', run: () => document.getElementById('rename-btn').click() },
   { label: 'Edit Properties (frontmatter)', run: () => document.getElementById('edit-props').click() },
   { label: 'Export HTML', run: () => document.getElementById('export-html').click() },
@@ -4661,7 +4666,6 @@ async function switchVault(root) {
   if (root !== currentFolder) {
     await openFolder(root);
     if (root !== currentFolder) return; // failed, or edits need a decision
-    document.getElementById('search-results').innerHTML = '<div class="empty-state">Type a query and press Enter to search the vault.</div>';
   }
   switchTab('files-pane');
 }
@@ -5185,6 +5189,7 @@ const MENU_ACTIONS = {
   'duplicate': () => duplicateFile(),
   'sidebar-wider': () => changeSidebarWidth(40),
   'sidebar-narrower': () => changeSidebarWidth(-40),
+  'search': () => openSearch(),
   'graph': () => document.getElementById('show-graph').click(),
   'file-types': () => openFileTypes(),
   'settings': () => openSettings(),
