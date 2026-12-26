@@ -180,6 +180,87 @@ pub fn comic_page(path: &Path, name: &str) -> Result<Vec<u8>, String> {
     Err(format!("{name} is not in the archive"))
 }
 
+/// Whether the end of a book or comic is missing although it still opens:
+/// Mobipocket and Kindle books, and RAR archives. The other formats do not
+/// open then.
+pub fn is_cut_off(path: &Path) -> bool {
+    let check = || -> std::io::Result<bool> {
+        let mut file = std::fs::File::open(path)?;
+        let size = file.metadata()?.len();
+        let mut start = [0; 78];
+        let read = file.by_ref().take(78).read(&mut start)?;
+        if start.starts_with(b"Rar!\x1a\x07\x00") {
+            return rar4_is_cut_off(&mut file, size);
+        }
+        if start.starts_with(b"Rar!\x1a\x07\x01\x00") {
+            return rar5_is_cut_off(&mut file, size);
+        }
+        if read < 78 || !matches!(&start[60..68], b"BOOKMOBI" | b"TEXtREAd") {
+            return Ok(false);
+        }
+        // Where each record starts.
+        let mut list = vec![0; 8 * u16::from_be_bytes([start[76], start[77]]) as usize];
+        file.seek(std::io::SeekFrom::Start(78))?;
+        file.read_exact(&mut list)?;
+        Ok(list.chunks_exact(8).any(|r| u64::from(u32::from_be_bytes([r[0], r[1], r[2], r[3]])) >= size))
+    };
+    check().unwrap_or(false)
+}
+
+/// Follows the blocks of a RAR 4 archive. The one at the end is optional.
+fn rar4_is_cut_off(file: &mut std::fs::File, size: u64) -> std::io::Result<bool> {
+    let mut at = 7;
+    while at < size {
+        file.seek(std::io::SeekFrom::Start(at))?;
+        let mut head = Vec::new();
+        file.by_ref().take(40).read_to_end(&mut head)?;
+        if head.len() < 7 {
+            // Some programs add a few bytes.
+            return Ok(false);
+        }
+        let flags = u16::from_le_bytes([head[3], head[4]]);
+        let length = u64::from(u16::from_le_bytes([head[5], head[6]]));
+        if !(0x72..=0x7b).contains(&head[2]) || length < 7 || head[2] == 0x7b || (head[2] == 0x73 && flags & 0x80 != 0) {
+            return Ok(false); // the end, or encrypted
+        }
+        let number = |i: usize| head.get(i..i + 4).map_or(0, |b| u64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+        let data = if flags & 0x8000 != 0 { number(7) } else { 0 };
+        let high = if matches!(head[2], 0x74 | 0x7a) && flags & 0x100 != 0 { number(32) << 32 } else { 0 };
+        at = at.saturating_add(length + data).saturating_add(high);
+    }
+    Ok(at > size)
+}
+
+/// Follows the blocks of a RAR 5 archive, which has one at the end.
+fn rar5_is_cut_off(file: &mut std::fs::File, size: u64) -> std::io::Result<bool> {
+    let mut at = 8;
+    while at < size {
+        file.seek(std::io::SeekFrom::Start(at))?;
+        let mut head = Vec::new();
+        file.by_ref().take(64).read_to_end(&mut head)?;
+        let mut i = 4; // after the checksum
+        let mut number = || {
+            let mut n = 0;
+            for shift in (0..63).step_by(7) {
+                let byte = *head.get(i)?;
+                i += 1;
+                n |= u64::from(byte & 0x7f) << shift;
+                if byte & 0x80 == 0 { return Some((n, i as u64)); }
+            }
+            None
+        };
+        let Some((length, from)) = number() else { return Ok(true) };
+        let (Some((kind, _)), Some((flags, _))) = (number(), number()) else { return Ok(true) };
+        if !(1..=3).contains(&kind) {
+            return Ok(false); // the end, or encrypted
+        }
+        if flags & 1 != 0 { number(); }
+        let data = if flags & 2 != 0 { number().map_or(0, |n| n.0) } else { 0 };
+        at = at.saturating_add(from + length).saturating_add(data);
+    }
+    Ok(true)
+}
+
 /// Run a program, stopping it after `limit`. Tells whether it succeeded.
 fn run(command: &mut Command, limit: Duration) -> Result<bool, String> {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -470,6 +551,32 @@ mod tests {
         }
         out.extend(block(vec![0x7b, 0, 0x40, 7, 0]));
         out
+    }
+
+    #[test]
+    fn books_without_their_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let cut = |bytes: &[u8]| {
+            let file = dir.path().join("a");
+            std::fs::write(&file, bytes).unwrap();
+            is_cut_off(&file)
+        };
+        let rar4 = rar(&[("p1.png", b"one page"), ("p2.png", b"another page")]);
+        assert!(!cut(&rar4));
+        assert!(!cut(&rar4[..rar4.len() - 7]), "the last block is optional");
+        assert!(cut(&rar4[..rar4.len() - 10]));
+        // Main block, a file with 5 bytes, end block.
+        let rar5 = [&b"Rar!\x1a\x07\x01\x00"[..], &[0, 0, 0, 0, 3, 1, 0, 0], &[0, 0, 0, 0, 4, 2, 2, 5, 0], b"pages", &[0, 0, 0, 0, 3, 5, 0, 0]].concat();
+        assert!(!cut(&rar5));
+        assert!(cut(&rar5[..rar5.len() - 8]));
+        assert!(cut(&rar5[..rar5.len() - 10]));
+        let mut mobi = vec![0; 60];
+        mobi.extend(b"BOOKMOBI\0\0\0\0\0\0\0\0\0\x02\0\0\0\x60\0\0\0\0\0\0\0\x68\0\0\0\0\0\0");
+        mobi.extend(b"text...\0end");
+        assert!(!cut(&mobi));
+        assert!(cut(&mobi[..0x66]));
+        assert!(!cut(b"PK"));
+        assert!(!cut(b""));
     }
 
     #[test]
