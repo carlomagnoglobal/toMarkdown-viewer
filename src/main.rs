@@ -26,6 +26,7 @@ mod fonts;
 mod image_zoom;
 mod logging;
 mod media;
+mod number_format;
 mod render;
 mod rtf;
 mod slides;

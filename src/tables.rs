@@ -1,6 +1,7 @@
 //! Tables for the viewer: spreadsheets, CSV, SQLite, Parquet, ORC and Avro, a
 //! page of rows at a time; and what is inside ZIP archives.
 
+use crate::number_format::{self, Formats};
 use calamine::{Data, Reader};
 use serde::Serialize;
 use std::io::Read;
@@ -75,7 +76,9 @@ impl<'a> Collect<'a> {
             return;
         }
         let row = row();
-        if row.iter().flatten().any(|c| c.to_lowercase().contains(filter)) {
+        // "1234" also finds "1,234".
+        let digits = filter.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '-'));
+        if row.iter().flatten().any(|c| c.to_lowercase().contains(filter) || (digits && c.contains(',') && c.replace(',', "").contains(filter))) {
             if self.wants() {
                 self.rows.push((number, row.into_iter().map(|c| c.map(cut)).collect()));
             }
@@ -117,9 +120,21 @@ fn letters(mut n: usize) -> String {
     }
 }
 
-fn cell_text(cell: &Data) -> Option<String> {
+/// `shown`: how a number looks in the spreadsheet, if known.
+fn cell_text(cell: &Data, shown: impl FnOnce(f64) -> Option<String>) -> Option<String> {
     match cell {
         Data::Empty => None,
+        Data::Float(n) => shown(*n).or_else(|| Some(cell.to_string())),
+        Data::Int(n) => shown(*n as f64).or_else(|| Some(cell.to_string())),
+        Data::DateTimeIso(text) => Some(text.replacen('T', " ", 1)),
+        // "PT01H30M00S"
+        Data::DurationIso(text) => {
+            let parts: Vec<_> = text.strip_prefix("PT").unwrap_or("").split_inclusive(['H', 'M', 'S']).collect();
+            Some(match parts[..] {
+                [h, m, s] if h.ends_with('H') && m.ends_with('M') && s.ends_with('S') => format!("{}:{}:{}", &h[..h.len() - 1], &m[..m.len() - 1], &s[..s.len() - 1]),
+                _ => text.clone(),
+            })
+        }
         // Below one day, it is a time of day.
         Data::DateTime(d) if d.is_datetime() && d.as_f64() >= 1.0 => {
             let (y, mo, d, h, mi, s, _) = d.to_ymd_hms_milli();
@@ -142,17 +157,25 @@ struct Sheet {
     index: usize,
     names: Vec<String>,
     cells: calamine::Range<Data>,
+    formats: Formats,
 }
 
 /// A file as LibreOffice converted it, with its path, size and time.
 type Converted = ((PathBuf, u64, Option<SystemTime>), Arc<[u8]>);
 
-/// The names of the sheets, and the cells of one.
-fn sheet_of<R: Read + std::io::Seek>(mut book: calamine::Sheets<R>, index: usize) -> Result<(Vec<String>, calamine::Range<Data>), String> {
+/// The names of the sheets, and the cells of one with their number formats.
+fn sheet_of<R: Read + std::io::Seek>(path: &Path, mut book: calamine::Sheets<R>, index: usize) -> Result<(Vec<String>, calamine::Range<Data>, Formats), String> {
     let names = book.sheet_names().to_vec();
     let name = names.get(index).or(names.first()).ok_or("This workbook has no sheets")?;
     let cells = book.worksheet_range(name).map_err(|e| e.to_string())?;
-    Ok((names, cells))
+    // Without them, the plain numbers are shown.
+    let formats = match &mut book {
+        calamine::Sheets::Xlsx(book) => book.worksheet_style(name).ok().map(Formats::Styles),
+        calamine::Sheets::Ods(_) => number_format::of_ods(path, index),
+        calamine::Sheets::Xls(_) => number_format::of_xls(path, name),
+        calamine::Sheets::Xlsb(_) => None,
+    };
+    Ok((names, cells, formats.unwrap_or_default()))
 }
 
 fn spreadsheet(path: &Path, page: &Page) -> Result<Table, String> {
@@ -173,7 +196,7 @@ fn spreadsheet(path: &Path, page: &Page) -> Result<Table, String> {
                 }
                 format!("This {} file is damaged or incomplete.", ext.to_uppercase())
             };
-            let (names, cells) = if matches!(ext.as_str(), "numbers" | "fods") {
+            let (names, cells, formats) = if matches!(ext.as_str(), "numbers" | "fods") {
                 // Kept, so that the other sheets open at once.
                 static CONVERTED: Mutex<Option<Converted>> = Mutex::new(None);
                 let mut converted = CONVERTED.lock().unwrap_or_else(|e| e.into_inner());
@@ -186,13 +209,13 @@ fn spreadsheet(path: &Path, page: &Page) -> Result<Table, String> {
                         data
                     }
                 };
-                sheet_of(calamine::open_workbook_auto_from_rs(std::io::Cursor::new(data)).map_err(unreadable)?, page.sheet)?
+                sheet_of(path, calamine::open_workbook_auto_from_rs(std::io::Cursor::new(data)).map_err(unreadable)?, page.sheet)?
             } else if crate::slides::is_encrypted(path) {
                 return Err(crate::books::PROTECTED.into());
             } else {
-                sheet_of(calamine::open_workbook_auto(path).map_err(unreadable)?, page.sheet)?
+                sheet_of(path, calamine::open_workbook_auto(path).map_err(unreadable)?, page.sheet)?
             };
-            let sheet = Arc::new(Sheet { path: path.to_path_buf(), size, modified, index: page.sheet, names, cells });
+            let sheet = Arc::new(Sheet { path: path.to_path_buf(), size, modified, index: page.sheet, names, cells, formats });
             *last = Some(sheet.clone());
             sheet
         }
@@ -202,7 +225,10 @@ fn spreadsheet(path: &Path, page: &Page) -> Result<Table, String> {
     let width = sheet.cells.width().min(MAX_COLUMNS);
     let mut out = Collect::new(page);
     for (i, row) in sheet.cells.rows().enumerate() {
-        out.add(first_row as u64 + i as u64 + 1, || row.iter().take(width).map(cell_text).collect());
+        out.add(first_row as u64 + i as u64 + 1, || {
+            let at = |j: usize| (first_row + i as u32, first_column + j as u32);
+            row.iter().take(width).enumerate().map(|(j, cell)| cell_text(cell, |n| sheet.formats.text(at(j), n))).collect()
+        });
     }
     Ok(Table {
         sheets: sheet.names.clone(),
@@ -646,6 +672,30 @@ mod tests {
         assert_eq!(cells(&read(&file, &page(0, 0, 9, "")).unwrap()), [["first"]]);
         let t = read(&file, &page(1, 0, 9, "")).unwrap();
         assert_eq!((t.sheets.len(), cells(&t)), (2, vec![vec!["second"]]));
+    }
+
+    #[test]
+    fn numbers_look_as_in_the_spreadsheet() {
+        if crate::books::installed(&["soffice"]).is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let flat = dir.path().join("a.fods");
+        // An empty row and column first; two equal rows; a percentage, and a number without format.
+        let row = "<table:table-row table:number-rows-repeated=\"2\"><table:table-cell/><table:table-cell table:style-name=\"m\" office:value-type=\"float\" office:value=\"1234.5\"/><table:table-cell table:style-name=\"p\" office:value-type=\"percentage\" office:value=\"0.0725\"/><table:table-cell office:value-type=\"float\" office:value=\"0.125\"/><table:table-cell office:value-type=\"date\" office:date-value=\"2026-06-15T18:00:00\" table:style-name=\"d\"/></table:table-row>";
+        std::fs::write(&flat, format!("<?xml version=\"1.0\"?><office:document xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:number=\"urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" office:version=\"1.2\" office:mimetype=\"application/vnd.oasis.opendocument.spreadsheet\"><office:automatic-styles><number:number-style style:name=\"N1\" number:language=\"en\" number:country=\"US\"><number:number number:decimal-places=\"2\" number:min-decimal-places=\"2\" number:min-integer-digits=\"1\" number:grouping=\"true\"/></number:number-style><number:percentage-style style:name=\"N2\" number:language=\"en\" number:country=\"US\"><number:number number:decimal-places=\"1\" number:min-decimal-places=\"1\" number:min-integer-digits=\"1\"/><number:text>%</number:text></number:percentage-style><number:date-style style:name=\"N3\"><number:year number:style=\"long\"/><number:text>-</number:text><number:month number:style=\"long\"/><number:text>-</number:text><number:day number:style=\"long\"/><number:text> </number:text><number:hours number:style=\"long\"/><number:text>:</number:text><number:minutes number:style=\"long\"/></number:date-style><style:style style:name=\"m\" style:family=\"table-cell\" style:data-style-name=\"N1\"/><style:style style:name=\"p\" style:family=\"table-cell\" style:data-style-name=\"N2\"/><style:style style:name=\"d\" style:family=\"table-cell\" style:data-style-name=\"N3\"/></office:automatic-styles><office:body><office:spreadsheet><table:table table:name=\"S\"><table:table-row><table:table-cell/></table:table-row>{row}</table:table></office:spreadsheet></office:body></office:document>")).unwrap();
+        for kind in ["fods", "xlsx", "xls", "ods"] {
+            let file = dir.path().join(format!("a.{kind}"));
+            if kind != "fods" {
+                std::fs::write(&file, crate::books::office_convert(&flat, kind).unwrap()).unwrap();
+            }
+            let t = read(&file, &page(0, 0, 9, "1234.5")).unwrap();
+            assert_eq!(t.total, 2, "{kind}");
+            let last: Vec<_> = t.rows[1].1.iter().rev().take(4).rev().map(|c| c.as_deref().unwrap_or("")).collect();
+            // 7.25% has no exact binary form: programs may round it either way.
+            assert_eq!([last[0], last[2], last[3]], ["1,234.50", "0.125", "2026-06-15 18:00:00"], "{kind}");
+            assert!(matches!(last[1], "7.3%" | "7.2%"), "{kind} {}", last[1]);
+        }
     }
 
     #[test]
