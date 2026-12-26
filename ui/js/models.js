@@ -11,7 +11,7 @@ function modelIsCut(type, bytes) {
   if (type === '3ds') return bytes.byteLength > 6 && new DataView(bytes).getUint32(2, true) > bytes.byteLength;
   const end = new TextDecoder().decode(bytes.slice(-400));
   if (type === 'step' || type === 'stp') return !/END-ISO-10303-21\s*;/.test(end);
-  return (type === 'iges' || type === 'igs') && !/T\s*1\s*$/.test(end);
+  return (type === 'iges' || type === 'igs') && !/T[\s0]*1\s*$/.test(end);
 }
 
 // Triangles of a STEP or IGES file. `wanted`: false once the page is left.
