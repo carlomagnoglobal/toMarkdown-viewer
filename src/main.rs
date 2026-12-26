@@ -30,6 +30,7 @@ mod state;
 mod diagrams;
 mod syntax;
 mod vault;
+mod move_items;
 mod vault_metrics;
 mod vault_search;
 mod viewers;
@@ -1650,6 +1651,30 @@ fn new_folder(path: String) -> Result<(), String> {
     std::fs::create_dir_all(&path).map_err(|e| e.to_string())
 }
 
+/// Move files and folders to a folder of the vault. Without `apply`, only
+/// tells what would happen.
+#[tauri::command]
+async fn move_items(app: tauri::AppHandle, root: String, paths: Vec<String>, folder: String, create: bool, apply: bool) -> Result<move_items::Report, String> {
+    use tauri::Manager;
+    let backups = app.path().app_data_dir().map_err(|e| e.to_string())?.join("edit-backups");
+    blocking(move || {
+        let root = Path::new(&root);
+        if !apply { return move_items::preview(root, &paths, &folder, create); }
+        let result = move_items::move_items(root, &paths, &folder, create, &backups);
+        obsidian_vault::invalidate(root);
+        result
+    }).await
+}
+
+#[tauri::command]
+async fn undo_move(root: String) -> Result<move_items::Report, String> {
+    blocking(move || {
+        let result = move_items::undo(Path::new(&root));
+        obsidian_vault::invalidate(Path::new(&root));
+        result
+    }).await
+}
+
 /// Delete a file or directory (frontend confirms first).
 #[tauri::command]
 fn delete_path(path: String, vault_root: Option<String>) -> Result<(), String> {
@@ -1896,6 +1921,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "save", "Save", true, Some("CmdOrCtrl+S"))?,
         &MenuItem::with_id(app, "duplicate", "Duplicate File", true, Some("CmdOrCtrl+Shift+S"))?,
+        &MenuItem::with_id(app, "move", "Move to Folder…", true, Some("CmdOrCtrl+Shift+M"))?,
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "export-html", "Export HTML…", true, Some("CmdOrCtrl+Shift+H"))?,
         &MenuItem::with_id(app, "export-docx", "Export DOCX…", true, Some("CmdOrCtrl+Shift+D"))?,
@@ -2436,7 +2462,7 @@ fn main() {
             scan_external_links, localize_link,
             related_notes, semantic_search, set_api_key, ai_action, syntax_css,
             doc_stats, peek_note,
-            daily_note, list_templates, new_folder, delete_path,
+            daily_note, list_templates, new_folder, delete_path, move_items, undo_move,
             reveal_in_finder, unlinked_mentions, render_blocks,
             export_docx, export_rtf, take_pending_opens,
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,

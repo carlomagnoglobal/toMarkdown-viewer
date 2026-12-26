@@ -24,6 +24,7 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Web archives** (.mht, .mhtm, .mhtml) with their pictures, read and edited like web pages
 - **Left bar tabs** for vaults, files, the contents of the open document, recent files, search, tags and tasks
 - **Vault search** like [Obsidian's](https://obsidian.md/help/plugins/search) (Ctrl+Shift+F): `OR`, `-`, "exact text", `/regex/`, `[property:value]`, and `file:`, `path:`, `tag:`, `line:`, `block:`, `section:` and `task:` operators, with sorting, search terms explained in plain words, and `query` blocks that show results inside a note
+- **Move files and folders** to another folder of the vault (Ctrl+Shift+M): one or several, with their links updated, nothing ever replaced, and Undo
 - **File type settings** to choose how each extension opens
 - **Vault indexing** with co-occurrence analysis and word graphs
 - **Dark/Light/Sepia themes** with full keyboard navigation

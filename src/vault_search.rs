@@ -341,6 +341,7 @@ struct Doc { text: String, parts: OnceLock<Parts> }
 
 #[derive(Default)]
 struct Parts {
+    code: Vec<Range<usize>>,
     properties: Vec<(String, serde_yaml::Value, Range<usize>)>,
     blocks: Vec<Range<usize>>,
     sections: Vec<Range<usize>>,
@@ -367,6 +368,9 @@ fn lines(text: &str, within: Range<usize>) -> impl Iterator<Item = Range<usize>>
         start..start + l.trim_end_matches(['\n', '\r']).len()
     })
 }
+
+/// Where a note has code: blocks and `inline`.
+pub fn code_ranges(text: &str) -> Vec<Range<usize>> { read_parts(text).code }
 
 fn read_parts(text: &str) -> Parts {
     let mut parts = Parts::default();
@@ -443,6 +447,7 @@ fn read_parts(text: &str) -> Parts {
         if name.chars().all(|c| c.is_numeric()) || in_code(body + all.start()) { continue; }
         parts.tags.push((name.to_string(), body + all.start()..body + all.end()));
     }
+    parts.code = code;
     parts
 }
 
