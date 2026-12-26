@@ -15,7 +15,8 @@ function pimLayout(items, { label, match, show, wide }) {
   if (items.length > 1 || wide) {
     const side = el('nav', 'pim-list'), rows = el('div'), filter = el('input');
     side.setAttribute('aria-label', 'Entries');
-    filter.type = 'search';
+    // Not 'search': WebKit on Linux needs over a second to draw the first such box.
+    filter.type = 'text';
     filter.placeholder = 'Filter';
     filter.setAttribute('aria-label', 'Filter the entries');
     let limit = PIM_ROWS, chosen = 0;
@@ -313,7 +314,9 @@ async function openMail(path, me, current) {
     const view = pimLayout([m], { show: (_, box) => showMessage(m, box, me) });
     viewerWrap.replaceChildren(view);
     view.choose(0);
-    me.note = m.files.length ? `${m.files.length} ${m.files.length === 1 ? 'attachment' : 'attachments'}` : '';
+    // Pictures that are shown in the message are not in its list.
+    const count = m.files.filter(f => !(f.shown && f.id)).length;
+    me.note = count ? `${count} ${count === 1 ? 'attachment' : 'attachments'}` : '';
     return;
   }
   const parts = splitMailbox(bytes);
@@ -444,6 +447,26 @@ function inZone(t, zone) {
 }
 const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()), addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n), dayKey = (d) => d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate();
 
+// The times of an event that repeats, in order. ical.js can do this too, but it loses
+// dates when one of several rules ends, leaves out the first date when there are only
+// extra dates, and puts 29 February on 1 March.
+function* repeatTimes(e, first, ICAL) {
+  const times = (name) => e.getAllProperties(name).flatMap(p => p.getValues()), without = new Set(times('exdate').map(t => t.toUnixTime()));
+  const extra = [first, ...times('rdate')].sort((a, b) => a.compare(b));
+  const sources = [{ next: () => extra.shift() }, ...times('rrule').map(rule => {
+    const leap = rule.freq === 'YEARLY' && first.month === 2 && first.day === 29 && !Object.keys(rule.parts || {}).length;
+    return (leap ? new ICAL.Recur({ freq: 'MONTHLY', interval: 12 * (rule.interval || 1), count: rule.count, until: rule.until }) : rule).iterator(first);
+  })].map(from => ({ from, at: from.next()?.clone() }));
+  for (let last = null; ;) {
+    const s = sources.reduce((a, b) => b.at && (!a?.at || b.at.compare(a.at) < 0) ? b : a, null);
+    if (!s?.at) return;
+    const t = s.at, key = t.toUnixTime();
+    s.at = s.from.next()?.clone();
+    if (key !== last && !without.has(key)) yield t;
+    last = key;
+  }
+}
+
 function readCalendar(text, { ICAL }) {
   if (/^VERSION:\s*1\.0/im.test(text.slice(0, 2000))) text = fromOldCalendar(text);
   // One bad line should not hide the rest.
@@ -453,11 +476,6 @@ function readCalendar(text, { ICAL }) {
   for (const l of lines) { const m = /^(BEGIN|END):\s*([\w-]+)/i.exec(l); if (m) { if (m[1].toUpperCase() === 'BEGIN') open.push(m[2]); else open.pop(); } }
   if (open.length) { cut = true; lines.push(...open.reverse().map(n => 'END:' + n)); }
   ICAL.design.strict = false;
-  // ical.js 2 drops the wrong rule when one of several ends, so later dates get lost.
-  ICAL.RecurExpansion.prototype._nextRecurrenceIter = function () {
-    this.ruleIterators = this.ruleIterators.filter(r => !r.completed);
-    return this.ruleIterators.reduce((first, r) => !first || first.last.compare(r.last) > 0 ? r : first, null);
-  };
   const found = ICAL.parse(lines.join('\r\n')), roots = (Array.isArray(found[0]) ? found : [found]).map(j => new ICAL.Component(j)), entries = [];
   let name = '';
   for (const root of roots) {
@@ -466,9 +484,11 @@ function readCalendar(text, { ICAL }) {
     for (const z of root.getAllSubcomponents('vtimezone')) try { ICAL.TimezoneService.register(z); } catch {}
     const events = root.getAllSubcomponents('vevent'), changed = events.filter(e => e.hasProperty('recurrence-id')), whole = events.filter(e => !e.hasProperty('recurrence-id'));
     const moment = (t, zone) => !t ? null : t.isDate ? new Date(t.year, t.month - 1, t.day) : zone && t.zone === ICAL.Timezone.localTimezone ? inZone(t, zone) || t.toJSDate() : t.toJSDate();
-    // Extra dates may be given as periods, which the reader cannot repeat.
+    // Extra dates may be given as periods, with a length of their own.
+    const lengths = new Map();
     for (const e of events) for (const p of e.getAllProperties('rdate')) if (p.getValues().some(v => v instanceof ICAL.Period)) {
       const starts = p.getValues().map(v => v.start || v), plain = new ICAL.Property('rdate');
+      for (const v of p.getValues()) if (v instanceof ICAL.Period) lengths.set(`${e.getFirstPropertyValue('uid')} ${v.start.toUnixTime()}`, (v.getEnd().toUnixTime() - v.start.toUnixTime()) * 1000);
       if (p.getParameter('tzid')) plain.setParameter('tzid', p.getParameter('tzid'));
       plain.resetType('date-time');
       plain.setValues(starts);
@@ -486,13 +506,11 @@ function readCalendar(text, { ICAL }) {
         if (!entry.repeats) return start < b && (entry.end > a || +start >= +a) ? [{ from: start, to: entry.end, allDay, item: e }] : [];
         const out = [];
         try {
-          const it = ev.iterator();
-          let last = null;
-          for (let i = 0, t; i < 20000 && (t = it.next()); i++) {
-            // Two rules can give the same time.
-            if (last && !last.compare(t)) continue;
-            last = t.clone();
-            const x = slot(ev.getOccurrenceDetails(t));
+          let i = 0;
+          for (const t of repeatTimes(e, ev.startDate, ICAL)) {
+            if (++i > 20000) break;
+            const x = slot(ev.getOccurrenceDetails(t)), long = lengths.get(`${e.getFirstPropertyValue('uid')} ${t.toUnixTime()}`);
+            if (long && x.item === e) x.to = new Date(+x.from + long);
             if (moment(t, zone) >= b && x.from >= b) break;
             if (x.from < b && (x.to > a || +x.from >= +a)) out.push(x);
           }
