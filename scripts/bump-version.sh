@@ -40,13 +40,15 @@ rm -f tauri.conf.json.bak
 
 # Update README.md download URLs and version compatibility table
 echo "  → README.md"
-sed -i.bak "s/gui-v[0-9.]*\"/gui-v$NEW_VERSION\"/g" README.md
-sed -i.bak "s/toMarkdown\.Viewer_[0-9.]*_/toMarkdown.Viewer_${NEW_VERSION}_/g" README.md
-sed -i.bak "s/toMarkdown\.Viewer_[0-9.]*-/toMarkdown.Viewer_${NEW_VERSION}-/g" README.md
-# Add new version row to the compatibility table (find the table and add before the closing |)
-sed -i.bak "/^| [0-9.]*  | ≥0.1.0        |$/a\\
-| $NEW_VERSION  | ≥0.1.0        |" README.md
-rm -f README.md.bak
+sed -i.bak -E "s/gui-v[0-9]+\.[0-9]+\.[0-9]+/gui-v$NEW_VERSION/g" README.md docs/gui/INSTALL.md
+sed -i.bak -E "s/toMarkdown\.Viewer_[0-9]+\.[0-9]+\.[0-9]+/toMarkdown.Viewer_$NEW_VERSION/g" README.md
+# Add the new version above the newest one in the compatibility table
+if ! grep -q "^| $NEW_VERSION " README.md; then
+  awk -v row="| $NEW_VERSION  | ≥0.1.0        |" '!done && /^\| [0-9.]+ +\| ≥/ { print row; done = 1 } { print }' README.md > README.md.new
+  cat README.md.new > README.md
+  rm -f README.md.new
+fi
+rm -f README.md.bak docs/gui/INSTALL.md.bak
 
 # Sync package-lock.json with the new version
 echo "  → package-lock.json (via npm install --package-lock-only)"
