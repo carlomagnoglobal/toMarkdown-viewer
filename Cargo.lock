@@ -7875,6 +7875,7 @@ dependencies = [
  "djvu-rs",
  "docx-rs",
  "encoding_rs",
+ "fancy-regex 0.19.2",
  "flate2",
  "image",
  "infer",

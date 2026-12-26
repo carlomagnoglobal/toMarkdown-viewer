@@ -31,6 +31,7 @@ mod diagrams;
 mod syntax;
 mod vault;
 mod vault_metrics;
+mod vault_search;
 mod viewers;
 mod word_graph;
 mod commands;
@@ -630,8 +631,8 @@ async fn vault_overview(root: String) -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-async fn vault_search(root: String, query: String, mode: String) -> Result<serde_json::Value, String> {
-    vault_tools::search(Path::new(&root), &query, &mode, 50).map_err(|e| e.to_string())
+async fn vault_search(root: String, query: String, options: vault_search::Options) -> Result<vault_search::Results, String> {
+    blocking(move || vault_search::search(Path::new(&root), &query, &options)).await
 }
 
 #[tauri::command]
@@ -1898,7 +1899,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "export-html", "Export HTML…", true, Some("CmdOrCtrl+Shift+H"))?,
         &MenuItem::with_id(app, "export-docx", "Export DOCX…", true, Some("CmdOrCtrl+Shift+D"))?,
-        &MenuItem::with_id(app, "export-rtf", "Export RTF…", true, Some("CmdOrCtrl+Shift+F"))?,
+        &MenuItem::with_id(app, "export-rtf", "Export RTF…", true, Some("CmdOrCtrl+Alt+F"))?,
         &MenuItem::with_id(app, "print", "Print / PDF…", true, Some("CmdOrCtrl+P"))?,
     ])?;
     let edit = Submenu::with_items(app, "Edit", true, &[
@@ -1918,6 +1919,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         &MenuItem::with_id(app, "sidebar", "Toggle Sidebar", true, Some("CmdOrCtrl+Shift+B"))?,
         &MenuItem::with_id(app, "sidebar-wider", "Wider Sidebar", true, Some("Alt+Shift+Right"))?,
         &MenuItem::with_id(app, "sidebar-narrower", "Narrower Sidebar", true, Some("Alt+Shift+Left"))?,
+        &MenuItem::with_id(app, "search", "Search in Vault", true, Some("CmdOrCtrl+Shift+F"))?,
         &MenuItem::with_id(app, "graph", "Graph", true, Some("CmdOrCtrl+Shift+G"))?,
         &MenuItem::with_id(app, "zen", "Zen Mode", true, Some("F11"))?,
         &PredefinedMenuItem::separator(app)?,
