@@ -7921,12 +7921,13 @@ dependencies = [
 
 [[package]]
 name = "to_markdown_mcp"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00937d89cb3d8c34b64455da7e121f41e5c1bd2e790cd51fc5a8d45bb4de4855"
+checksum = "bb3b1ec5b6c7cea5cba2f195617be3ceeb06830276f24a428d84419233aba186"
 dependencies = [
  "anyhow",
  "calamine",
+ "cfb 0.17.0",
  "chromiumoxide",
  "chrono",
  "clap",
