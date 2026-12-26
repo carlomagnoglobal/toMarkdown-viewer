@@ -795,6 +795,16 @@ async function openDjvuText(path, me, current) {
   }, { passive: true });
 }
 
+// Pages saved from the web still list larger pictures of the website, such as
+// srcset="/static/a.png 2x". They are not here, but browsers prefer them to
+// the saved picture in "src".
+function useSavedPictures(source) {
+  return source.replace(/<(?:img|source|link)\b[^>]*>/gi, tag => tag
+    // Chrome writes names as they are on disk: with spaces, so "%40" is no code for "@".
+    .replace(/(\s(?:src|href)=")([^"%?#]* [^"%?#]*_files\/)([^"]*%[^"]*)"/gi, (_, start, folder, name) => `${start}${folder}${name.replace(/%/g, '%25')}"`)
+    .replace(/\s(?:image)?srcset\s*=\s*("[^"]*"|'[^']*')/gi,
+    (attribute, value) => /(^|,)\s*\/(?!\/)/.test(value.slice(1, -1)) ? '' : attribute));
+}
 async function openPreview(path, me, current) {
   let source = await invoke('read_source', { path }).catch(() => null) ?? await invoke('read_text_file', { path });
   let base = '';
@@ -802,7 +812,10 @@ async function openPreview(path, me, current) {
     const page = mhtPage(source);
     if (page === null) throw new Error('This web archive contains no page');
     source = mhtInline(source, page).html;
-  } else base = await pageBase(path);
+  } else {
+    base = await pageBase(path);
+    source = useSavedPictures(source);
+  }
   if (!current()) return;
   const frame = document.createElement('iframe');
   const show = () => {

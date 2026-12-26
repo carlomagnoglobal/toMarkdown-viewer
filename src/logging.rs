@@ -54,7 +54,8 @@ pub fn init_logging(vault_root: &Path) -> Result<(), Box<dyn std::error::Error>>
 
     // Set up the subscriber with environment-based filter
     let env_filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("info"));
+        // Saved web pages often name files that were not saved; that is no error of the app.
+        .unwrap_or_else(|_| EnvFilter::new("info,tauri::protocol::asset=off"));
 
     tracing_subscriber::registry()
         .with(env_filter)
