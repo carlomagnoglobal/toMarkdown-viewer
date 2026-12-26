@@ -319,7 +319,11 @@ async function drawMap(features, c) {
     if (p.lines.length) add(g, 'path', { d: path(p.lines, false), fill: 'none', 'stroke-linecap': 'round', ...line });
     for (const [x, y] of p.points) add(g, 'path', { d: `M${X(x)} ${Y(y)}c-3-7-8-9-8-15a8 8 0 0 1 16 0c0 6-5 8-8 15z`, fill: color(o['marker-color'], c.accent), stroke: '#ffffff', 'stroke-width': 1.2 });
     const at = p.points[0] || (p.areas[0] && middleOf(p.areas[0][0]));
-    if (named && name != null && at) add(g, 'text', { x: X(at[0]) + (p.points.length ? 11 : 0), y: Y(at[1]) - (p.points.length ? 11 : 0), 'text-anchor': p.points.length ? 'start' : 'middle', fill: c.fg, 'font-weight': 600, 'font-size': 12, stroke: c.bg, 'stroke-width': 3, 'paint-order': 'stroke' }, String(name).slice(0, 40));
+    if (named && name != null && at) {
+      // A name that would go past the right edge stands left of its pin.
+      const text = String(name).slice(0, 40), x = X(at[0]), left = x + 11 + text.length * 7 > W && x > W / 2;
+      add(g, 'text', { x: x + (p.points.length ? (left ? -11 : 11) : 0), y: Y(at[1]) - (p.points.length ? 11 : 0), 'text-anchor': p.points.length ? (left ? 'end' : 'start') : 'middle', fill: c.fg, 'font-weight': 600, 'font-size': 12, stroke: c.bg, 'stroke-width': 3, 'paint-order': 'stroke' }, text);
+    }
   }
   return new XMLSerializer().serializeToString(svg);
 }
