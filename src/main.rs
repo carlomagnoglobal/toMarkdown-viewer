@@ -426,6 +426,12 @@ async fn comic_pages(path: String) -> Result<Vec<String>, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Whether the end of a book or comic that opened is missing.
+#[tauri::command]
+async fn is_cut_off(path: String) -> bool {
+    blocking(move || Ok(books::is_cut_off(Path::new(&path)))).await.unwrap_or(false)
+}
+
 #[tauri::command]
 async fn comic_page(path: String, name: String) -> Result<tauri::ipc::Response, String> {
     blocking_bytes(move || books::comic_page(Path::new(&path), &name)).await
@@ -2611,7 +2617,7 @@ fn main() {
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
             text_metrics, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
             file_stamp, save_document, backup_text, backup_file, read_rtf, parse_rtf, read_document,
-            comic_pages, comic_page, found_text, media_check, playlist_tracks, read_subtitles, font_info, save_picture, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
+            comic_pages, comic_page, is_cut_off, found_text, media_check, playlist_tracks, read_subtitles, font_info, save_picture, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
             word_graph_data, index_vault_words, delta_index_vault_words, word_graph_notes,
             commands::file_ops::duplicate_file, commands::file_ops::create_markdown_note,
             commands::preview::get_file_preview,

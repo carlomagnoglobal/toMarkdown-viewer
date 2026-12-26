@@ -574,6 +574,13 @@ async function openViewer(kind, path) {
   try {
     const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, playlist: openPlaylist, subtitle: openSubtitles, font: openFont }[kind];
     await open(path, mine, current, kind);
+    if (current() && ['ebook', 'comic'].includes(kind) && (mine.incomplete || await invoke('is_cut_off', { path })) && current()) {
+      const warning = document.createElement('div');
+      warning.className = 'incomplete-warning';
+      warning.setAttribute('role', 'alert');
+      warning.textContent = 'This file is incomplete: its end is missing. Only what is left of it is shown.';
+      viewerWrap.prepend(warning);
+    }
     if (current()) renderDocBar();
   } catch (e) {
     // Not for formats that are text themselves, or when a program is missing.
@@ -1076,7 +1083,7 @@ async function openPdf(path, me, current, kind) {
 }
 
 // A book's own scripts must not run: its pages share this window's origin.
-async function safeSection(url) {
+async function safeSection(url, cover) {
   const blob = await (await fetch(url)).blob();
   if (!/html|xml|svg/.test(blob.type)) return url;
   let doc = new DOMParser().parseFromString(await blob.text(), blob.type.split(';')[0]);
@@ -1086,6 +1093,14 @@ async function safeSection(url) {
   for (const el of doc.querySelectorAll('*'))
     for (const { name, value } of [...el.attributes])
       if (/^on/i.test(name) || /^\s*javascript:/i.test(value)) el.removeAttribute(name);
+  if (cover && doc.body) {
+    const page = doc.createElement('div'), img = doc.createElement('img');
+    page.style.cssText = 'text-align: center; break-after: column; -webkit-column-break-after: always;';
+    img.src = cover;
+    img.alt = 'Cover';
+    page.append(img);
+    doc.body.prepend(page);
+  }
   if (doc.head) {
     const csp = doc.createElement('meta');
     csp.setAttribute('http-equiv', 'Content-Security-Policy');
@@ -1095,21 +1110,24 @@ async function safeSection(url) {
   const text = type === 'text/html' ? '<!DOCTYPE html>' + doc.documentElement.outerHTML : new XMLSerializer().serializeToString(doc);
   return URL.createObjectURL(new Blob([text], { type }));
 }
-// A cut off FB2 file would open as an empty book. If some text is left, it is shown.
+// A cut off FB2 file would open as an empty book. Tells whether one with some
+// text left is incomplete.
 function checkFictionBook(bytes) {
   const start = new TextDecoder('latin1').decode(bytes.slice(0, 200));
   let decoder;
   try { decoder = new TextDecoder(start.match(/encoding=["']([\w-]+)/)?.[1] || 'utf-8'); } catch { decoder = new TextDecoder(); }
   const doc = new DOMParser().parseFromString(decoder.decode(bytes), 'application/xml');
+  const broken = !!doc.querySelector('parsererror');
   const text = [...doc.querySelectorAll('body p, body v')].some(p => !p.closest('parsererror') && p.textContent.trim());
-  if (!text && doc.querySelector('parsererror')) throw new Error('This FB2 file is damaged or incomplete.');
+  if (!text && broken) throw new Error('This FB2 file is damaged or incomplete.');
+  return broken;
 }
 async function openEbook(path, me, current) {
   const { makeBook } = await import(new URL('vendor/foliate/view.js', document.baseURI).href);
   const load = async (convert) => {
     const bytes = await invoke('read_document', { path, convert });
     const name = convert ? 'book.epub' : path.split('/').pop().toLowerCase();
-    if (name.endsWith('.fb2')) checkFictionBook(bytes);
+    if (name.endsWith('.fb2')) me.incomplete = checkFictionBook(bytes);
     return makeBook(new File([bytes], name));
   };
   let book;
@@ -1122,13 +1140,22 @@ async function openEbook(path, me, current) {
       book = await load('ebook').catch((e2) => { throw new Error(/needs Calibre/.test(e2) ? `${e?.message || e}. The book may be damaged or protected (DRM).` : String(e2)); });
     }
   }
-  if (!current()) return;
+  // FB2 books keep their cover apart from the text.
+  let cover = null;
+  if (/^fb[2z]$/.test(typeKey(path))) try {
+    const blob = await book.getCover?.();
+    if (blob) {
+      cover = URL.createObjectURL(blob);
+      await Object.assign(new Image(), { src: cover }).decode();
+    }
+  } catch { URL.revokeObjectURL(cover); cover = null; }
+  if (!current()) { if (cover) URL.revokeObjectURL(cover); return; }
   const urls = new Map();
   for (const section of book.sections) {
     const original = section.load?.bind(section), unload = section.unload?.bind(section);
     if (!original) continue;
     section.load = async () => {
-      if (!urls.has(section)) urls.set(section, safeSection(await original()));
+      if (!urls.has(section)) urls.set(section, safeSection(await original(), section === book.sections[0] ? cover : null));
       return urls.get(section);
     };
     section.unload = () => {
@@ -1142,6 +1169,7 @@ async function openEbook(path, me, current) {
   me.close = () => {
     view.close();
     urls.forEach(p => p.then(url => URL.revokeObjectURL(url)));
+    if (cover) URL.revokeObjectURL(cover);
     book.destroy?.();
   };
   await view.open(book);
