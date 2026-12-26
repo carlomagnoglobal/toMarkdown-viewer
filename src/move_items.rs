@@ -156,7 +156,7 @@ fn join_rel(folder: &str, path: &str) -> Option<String> {
     Some(out.join("/"))
 }
 
-fn normalize(path: &Path) -> PathBuf {
+pub fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
         match c {

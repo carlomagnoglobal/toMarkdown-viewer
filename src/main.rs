@@ -662,6 +662,51 @@ fn resolve_wikilink(root: String, target: String, from: String) -> Result<String
     }
 }
 
+/// The file a standard Markdown link (`[text](../b.md#part)`) in the note `from`
+/// leads to. Like Obsidian, `/` is the vault, `.md` may be left out, and a
+/// file that is not at that place is looked up by name in the vault.
+#[tauri::command]
+fn resolve_link(root: Option<String>, href: String, from: String) -> Result<String, String> {
+    let path = href.split('#').next().unwrap_or_default();
+    let missing = || format!("The linked file was not found: {}", percent_decode(path));
+    let is_url = path.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("file:"));
+    // A name may contain `?`, although it should be written as `%3F`.
+    for path in [path, path.split('?').next().unwrap_or_default()] {
+        let mut places = Vec::new();
+        if is_url {
+            places.extend(url::Url::parse(path).ok().and_then(|u| u.to_file_path().ok()));
+        } else {
+            let decoded = percent_decode(path);
+            if decoded.is_empty() {
+                return Err(missing());
+            }
+            if let (Some(root), Some(inside)) = (&root, decoded.strip_prefix('/')) {
+                places.push(Path::new(root).join(inside));
+            }
+            // An absolute path replaces the folder.
+            places.push(Path::new(&from).parent().unwrap_or(Path::new("")).join(&decoded));
+        }
+        for place in places {
+            let mut with_md = place.clone().into_os_string();
+            with_md.push(".md");
+            if let Some(file) = [place, with_md.into()].iter().map(|p| move_items::normalize(p)).find(|p| p.is_file()) {
+                return Ok(file.to_string_lossy().into_owned());
+            }
+        }
+    }
+    match root {
+        Some(root) if !is_url => resolve_wikilink(root, percent_decode(path), from).map_err(|_| missing()),
+        _ => Err(missing()),
+    }
+}
+
+/// Whether the window may load `url`. Anything of the app's own address but
+/// its page does not exist, and would leave the window blank.
+fn may_navigate(url: &tauri::Url) -> bool {
+    let of_app = url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost");
+    url.scheme() != "file" && (!of_app || matches!(url.path(), "" | "/" | "/index.html"))
+}
+
 /// Notes that `body` links to with standard Markdown links (`[text](../b.md)`),
 /// as vault-relative paths. `from` is the vault-relative path of the note.
 fn markdown_link_targets(idx: &obsidian_vault::VaultIndex, from: &str, body: &str) -> Vec<String> {
@@ -2455,6 +2500,11 @@ fn main() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri::plugin::Builder::<_, ()>::new("stay-in-app")
+                .on_navigation(|_, url| may_navigate(url))
+                .build(),
+        )
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(WatchState::default())
         .manage(PendingOpens::default())
@@ -2479,7 +2529,7 @@ fn main() {
             list_tree, open_file, view_binary, pick_folder, pick_file,
             watch_tree, watch_file, export_html, read_text_file,
             note_info, vault_overview, vault_search, vault_tasks,
-            resolve_wikilink, graph_data, tag_graph, property_graph, token_graph, quick_list, wikilink_complete,
+            resolve_wikilink, resolve_link, graph_data, tag_graph, property_graph, token_graph, quick_list, wikilink_complete,
             read_source, save_file, render_markdown, toggle_task,
             create_note, rename_note, set_frontmatter, paste_image, store_attachment, store_url_attachment, tag_list,
             scan_external_links, localize_link,
@@ -2590,6 +2640,40 @@ mod tests {
         let resolved = resolve_wikilink(root.clone(), "Note B".into(), format!("{}/Note A.md", root)).unwrap();
         assert!(resolved.ends_with("Note B.md"));
         assert!(resolve_wikilink(root, "No Such Note".into(), String::new()).is_err());
+    }
+
+    #[test]
+    fn resolve_link_finds_files_like_obsidian() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("docs/sub")).unwrap();
+        for f in ["root.md", "docs/a.md", "docs/sub/b b.md", "docs/pic.png", "docs/what?.md", "docs/sub/far.md"] {
+            std::fs::write(dir.path().join(f), "x").unwrap();
+        }
+        let root = dir.path().display().to_string();
+        let from = format!("{root}/docs/a.md");
+        let file_url = format!("file://{root}/root.md");
+        for (href, file) in [
+            ("sub/b%20b.md#top", "docs/sub/b b.md"), ("./sub/../../root.md", "root.md"), ("/docs/pic.png", "docs/pic.png"),
+            ("../root", "root.md"), ("what?.md", "docs/what?.md"), ("a.md?x=1", "docs/a.md"), ("far.md", "docs/sub/far.md"),
+            (file_url.as_str(), "root.md"), (from.as_str(), "docs/a.md"),
+        ] {
+            assert_eq!(resolve_link(Some(root.clone()), href.into(), from.clone()).as_deref(), Ok(format!("{root}/{file}").as_str()), "{href}");
+        }
+        assert!(resolve_link(None, "../root.md".into(), from.clone()).unwrap().ends_with("root.md"));
+        for href in ["gone.md", "sub", "", "?x"] {
+            assert!(resolve_link(Some(root.clone()), href.into(), from.clone()).is_err(), "{href}");
+        }
+    }
+
+    #[test]
+    fn the_window_never_leaves_the_app_page() {
+        for (url, allowed) in [
+            ("tauri://localhost", true), ("tauri://localhost/index.html#part", true), ("http://tauri.localhost/", true),
+            ("about:srcdoc", true), ("blob:tauri://localhost/123", true),
+            ("tauri://localhost/other.md", false), ("http://tauri.localhost/docs/a.md", false), ("file:///etc/hostname", false),
+        ] {
+            assert_eq!(may_navigate(&url.parse().unwrap()), allowed, "{url}");
+        }
     }
 
     #[test]
