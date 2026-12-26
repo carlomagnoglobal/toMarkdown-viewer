@@ -416,7 +416,10 @@
     position: absolute; inset: 6vh 8vw; background: var(--bg);
     border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column;
   }
-  #graph-head { display: flex; gap: 8px; align-items: center; padding: 8px 12px;
+  #graph-legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
+  #graph-legend:empty { display: none; }
+  #graph-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
+  #graph-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px;
                 border-bottom: 1px solid var(--border); font-size: 13px; }
   #graph-head button { padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;
                        background: var(--bg); color: var(--fg); cursor: pointer; font-size: 12px; }
@@ -1371,11 +1374,14 @@
     <div id="graph-box">
       <div id="graph-head">
         <strong>Vault graph</strong>
-        <input id="graph-filter" placeholder="Filter notes…">
+        <input id="graph-filter" placeholder="Filter…" aria-label="Filter the graph">
         <div id="graph-toggle">
           <button id="graph-global" class="graph-mode-btn">Global</button>
           <button id="graph-current" class="graph-mode-btn">Current</button>
           <button id="graph-word" class="graph-mode-btn">Word</button>
+          <button id="graph-tags" class="graph-mode-btn" title="Tags and the notes that have them">Tags</button>
+          <button id="graph-properties" class="graph-mode-btn" title="Properties, the values notes share, and their notes">Properties</button>
+          <button id="graph-tokens" class="graph-mode-btn" title="The most used AI tokens and which follow each other">Tokens</button>
           <button id="graph-text" class="graph-mode-btn" title="Files, words, characters and tokens of the whole vault">Text analysis</button>
         </div>
         <span id="graph-status" role="status"></span>
@@ -1388,6 +1394,7 @@
       </div>
       <div id="graph-header" style="display: none;">
         <div id="graph-title">Word Relationships</div>
+        <div id="graph-legend"></div>
         <div id="graph-timestamp" style="font-size: 12px; color: var(--muted);">Last updated: Never</div>
         <div id="graph-header-controls">
           <button id="graph-refresh" title="Refresh index now">🔄 Refresh</button>
@@ -2759,7 +2766,21 @@ const graphOverlay = document.getElementById('graph-overlay');
 const graphCanvas = document.getElementById('graph-canvas');
 const graphStatus = document.getElementById('graph-status');
 
-let graphMode = 'global'; // 'global' | 'current' | 'word'
+let graphMode = 'global'; // 'global' | 'current' | 'word' | 'text' | a key of LABEL_GRAPHS
+// Graphs of what is in the notes (src/vault_graphs.rs), their nodes by kind.
+const LABEL_GRAPHS = {
+  tags: { command: 'tag_graph', title: 'Tags and their notes', kinds: ['tag', 'note'], none: 'No tags found in this vault' },
+  properties: { command: 'property_graph', title: 'Properties, shared values and their notes', kinds: ['property', 'value', 'note'], none: 'No properties found in this vault' },
+  tokens: { command: 'token_graph', title: 'Most used AI tokens (gpt-4o), linked when one follows the other · ␣ is a space', kinds: ['token'], none: 'No tokens found in this vault' },
+};
+const GRAPH_KINDS = { // no color: the theme's accent
+  note: { name: ['note', 'notes'] },
+  tag: { name: ['tag', 'tags'], color: '#e8730c' },
+  property: { name: ['property', 'properties'], color: '#a855f7' },
+  value: { name: ['shared value', 'shared values'], color: '#14a38b' },
+  token: { name: ['token', 'tokens'] },
+};
+const counted = (n, [one, many]) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 let graphRoot = null; // vault the loaded graph belongs to
 let graphNodes = [], graphLinks = [], graphAnim = null;
 let graphLoad = 0; // bumped on every load, so a slow stale one is discarded
@@ -2788,7 +2809,7 @@ function closeGraph() {
 // Last whole-vault analysis: { root, sections, time, stale }.
 let vaultMetrics = null;
 listen('vault-metrics-progress', (e) => {
-  if (graphIsOpen() && graphMode === 'text') graphStatus.textContent = `Analyzing ${e.payload[0].toLocaleString()} of ${e.payload[1].toLocaleString()} files…`;
+  if (graphIsOpen() && ['text', 'tokens'].includes(graphMode)) graphStatus.textContent = `Analyzing ${e.payload[0].toLocaleString()} of ${e.payload[1].toLocaleString()} files…`;
 });
 async function loadVaultMetrics(root, stale) {
   if (vaultMetrics?.root !== root) {
@@ -2812,10 +2833,14 @@ async function loadGraph(mode) {
   graphMode = mode;
   document.querySelectorAll('.graph-mode-btn').forEach(btn =>
     btn.classList.toggle('active', btn.id === 'graph-' + mode));
-  if (mode !== 'text') invoke('cancel_vault_metrics').catch(() => {}); // a new analysis cancels the old one itself
+  if (mode !== 'text' && mode !== 'tokens') invoke('cancel_vault_metrics').catch(() => {}); // a new analysis cancels the old one itself
   document.getElementById('graph-box').classList.toggle('text', mode === 'text');
-  document.getElementById('graph-header').style.display = mode === 'word' || mode === 'text' ? 'flex' : 'none';
-  document.getElementById('graph-title').textContent = mode === 'text' ? 'Text analysis of all files in the vault' : 'Word Relationships';
+  document.getElementById('graph-header').style.display = mode === 'word' || mode === 'text' || LABEL_GRAPHS[mode] ? 'flex' : 'none';
+  document.getElementById('graph-title').textContent = LABEL_GRAPHS[mode]?.title
+    ?? (mode === 'text' ? 'Text analysis of all files in the vault' : 'Word Relationships');
+  const kinds = LABEL_GRAPHS[mode]?.kinds ?? [];
+  document.getElementById('graph-legend').innerHTML = kinds.length < 2 ? '' : kinds.map(k =>
+    `<span><i style="background: ${GRAPH_KINDS[k].color ?? 'var(--accent)'}"></i>${GRAPH_KINDS[k].name[1]}</span>`).join('');
   document.getElementById('graph-timestamp').textContent = '';
   hideWordTooltip();
   setGraph(root, [], []);
@@ -2823,6 +2848,14 @@ async function loadGraph(mode) {
   try {
     if (mode === 'text') {
       await loadVaultMetrics(root, stale);
+    } else if (LABEL_GRAPHS[mode]) {
+      const data = await invoke(LABEL_GRAPHS[mode].command, { root });
+      if (stale()) return;
+      for (const n of data.nodes) n.paths = n.notes?.map(i => data.notes[i]);
+      setGraph(root, data.nodes, data.links);
+      graphStatus.textContent = data.nodes.length
+        ? kinds.map(k => counted(data.nodes.filter(n => n.kind === k).length, GRAPH_KINDS[k].name)).join(' · ')
+        : LABEL_GRAPHS[mode].none;
     } else if (mode === 'word') {
       let data = await invoke('word_graph_data', { root });
       if (stale()) return;
@@ -2860,17 +2893,21 @@ function setGraph(root, nodes, links) {
   graphRoot = root;
   graphDrag = null;
   graphView = { scale: 1, x: 0, y: 0, auto: true };
-  const maxFrequency = nodes.reduce((max, n) => Math.max(max, n.frequency || 0), 1);
+  const amount = (n) => n.frequency ?? n.count ?? 0;
+  const max = nodes.reduce((m, n) => Math.max(m, amount(n)), 1);
   // Sunflower layout: evenly spread, with no overlapping start positions.
   graphNodes = nodes.map((n, i) => {
     const d = 12 * Math.sqrt(i + 0.5), angle = i * 2.39996;
-    const heat = (n.frequency || 0) / maxFrequency;
-    return {
-      ...n, x: d * Math.cos(angle), y: d * Math.sin(angle), vx: 0, vy: 0, degree: 0,
-      label: n.word ?? n.title,
-      r: n.word === undefined ? 3 + Math.min(n.links, 16) / 2 : 4 + 8 * heat,
-      color: n.word === undefined ? null : `hsl(${Math.round(220 * (1 - heat))}, 70%, 50%)`,
-    };
+    const heat = amount(n) / max;
+    const node = { ...n, x: d * Math.cos(angle), y: d * Math.sin(angle), vx: 0, vy: 0, degree: 0, label: n.word ?? n.label ?? n.title };
+    if (n.word !== undefined || n.kind === 'token') {
+      node.r = 4 + 8 * heat;
+      node.color = `hsl(${Math.round(220 * (1 - heat))}, 70%, 50%)`;
+    } else if (n.kind && n.kind !== 'note') {
+      node.r = 5 + 8 * Math.sqrt(heat);
+      node.color = GRAPH_KINDS[n.kind].color;
+    } else node.r = n.kind ? 3.5 : 3 + Math.min(n.links, 16) / 2;
+    return node;
   });
   const byId = new Map(graphNodes.map(n => [n.id, n]));
   graphLinks = links.map(l => ({ a: byId.get(l.source), b: byId.get(l.target), weight: l.weight }))
@@ -2878,6 +2915,7 @@ function setGraph(root, nodes, links) {
   for (const { a, b } of graphLinks) { a.degree++; b.degree++; }
   // Most important first: decides which labels win when they would overlap.
   graphNodes.sort((a, b) => b.r - a.r);
+  filterGraph();
   resizeGraphCanvas();
   runGraphSimulation(1);
 }
@@ -2904,7 +2942,7 @@ function runGraphSimulation(heat) {
 }
 
 function simulateGraph(heat) {
-  const spacing = graphMode === 'word' ? 90 : 45;
+  const spacing = graphMode === 'word' || graphMode === 'tokens' ? 90 : 45;
   for (const { a, b } of graphLinks) {
     const dx = b.x + b.vx - a.x - a.vx, dy = b.y + b.vy - a.y - a.vy;
     const d = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -3026,13 +3064,12 @@ function drawGraph(moving = false) {
   const W = graphCanvas.width, H = graphCanvas.height, dpr = devicePixelRatio;
   const { scale, x: ox, y: oy } = graphView;
   ctx.clearRect(0, 0, W, H);
-  const match = (n) => !graphFilter || n.label.toLowerCase().includes(graphFilter);
 
   ctx.strokeStyle = css.getPropertyValue('--border');
   ctx.lineWidth = dpr;
   ctx.beginPath();
   for (const { a, b } of skipLinks ? [] : graphLinks) {
-    if (!match(a) || !match(b)) continue;
+    if (a.hidden || b.hidden) continue;
     ctx.moveTo(a.x * scale + ox, a.y * scale + oy);
     ctx.lineTo(b.x * scale + ox, b.y * scale + oy);
   }
@@ -3042,7 +3079,7 @@ function drawGraph(moving = false) {
   const visible = [];
   for (const n of graphNodes) {
     const x = n.x * scale + ox, y = n.y * scale + oy, r = graphRadius(n);
-    if (x < -r || y < -r || x > W + r || y > H + r || !match(n)) continue;
+    if (x < -r || y < -r || x > W + r || y > H + r || n.hidden) continue;
     visible.push(n);
     ctx.fillStyle = n.color || accent;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
@@ -3080,7 +3117,7 @@ function graphNodeAt(e) {
   const p = graphPoint(e);
   let best = null, bestDist = Infinity;
   for (const n of graphNodes) {
-    if (graphFilter && !n.label.toLowerCase().includes(graphFilter)) continue;
+    if (n.hidden) continue;
     const d = Math.hypot(n.x * graphView.scale + graphView.x - p.x, n.y * graphView.scale + graphView.y - p.y);
     if (d < graphRadius(n) + 4 * devicePixelRatio && d < bestDist) { best = n; bestDist = d; }
   }
@@ -3127,7 +3164,7 @@ graphCanvas.addEventListener('mousemove', (e) => {
   if (!graphDrag) {
     const n = graphNodeAt(e);
     graphCanvas.style.cursor = n ? 'pointer' : '';
-    if (n && graphMode === 'word') showWordTooltip(n, e.clientX, e.clientY);
+    if (n && (n.word !== undefined || n.kind)) showWordTooltip(n, e.clientX, e.clientY);
     else hideWordTooltip();
     return;
   }
@@ -3150,9 +3187,15 @@ document.addEventListener('mouseup', () => {
   const drag = graphDrag;
   graphDrag = null;
   if (!drag?.node || drag.moved) return;
-  if (graphMode === 'word') onWordNodeClick(drag.node);
-  else {
-    const path = graphRoot + '/' + drag.node.id;
+  const n = drag.node;
+  if (graphMode === 'word' || n.kind === 'token') onWordNodeClick(n);
+  else if (n.kind && n.kind !== 'note') {
+    closeGraph();
+    if (n.kind === 'tag') runSearch(n.label, 'tag');
+    else if (n.kind === 'property') runSearch(`[${quoted(n.label)}]`);
+    else runSearch(`[${quoted(n.of)}:${quoted(n.label)}]`);
+  } else {
+    const path = graphRoot + '/' + (n.kind ? n.of : n.id);
     closeGraph();
     openFile(path);
   }
@@ -3160,7 +3203,7 @@ document.addEventListener('mouseup', () => {
 graphCanvas.addEventListener('mouseleave', hideWordTooltip);
 
 document.getElementById('show-graph').onclick = (e) => withBusy(e.target, () => showGraph('global'));
-for (const mode of ['global', 'current', 'word', 'text']) {
+for (const mode of ['global', 'current', 'word', 'text', ...Object.keys(LABEL_GRAPHS)]) {
   document.getElementById('graph-' + mode).addEventListener('click', () => loadGraph(mode));
 }
 document.getElementById('graph-zoom-in').addEventListener('click', () => zoomGraph(1.2));
@@ -3172,6 +3215,7 @@ document.getElementById('graph-refresh').addEventListener('click', async () => {
   const indicator = document.getElementById('graph-refresh-indicator');
   const load = graphLoad;
   if (graphMode === 'text') { vaultMetrics = null; loadGraph('text'); return; }
+  if (LABEL_GRAPHS[graphMode]) { loadGraph(graphMode); return; }
   button.disabled = true;
   button.style.display = 'none';
   indicator.style.display = 'flex';
@@ -3188,15 +3232,15 @@ document.getElementById('graph-refresh').addEventListener('click', async () => {
   }
 });
 
-// Highlight the notes containing the word in the file tree.
+// Highlight the notes containing the word or token in the file tree.
 async function onWordNodeClick(wordNode) {
   try {
     const root = graphRoot;
-    const notes = new Set((await invoke('word_graph_notes', { root, word: wordNode.word })).map(n => root + '/' + n));
+    const notes = new Set((wordNode.paths ?? await invoke('word_graph_notes', { root, word: wordNode.word })).map(n => root + '/' + n));
     highlightedNotes = notes;
     document.querySelectorAll('#tree-box .node').forEach(el =>
       el.classList.toggle('highlighted', notes.has(el.title)));
-    graphStatus.textContent = `“${wordNode.word}”: ${notes.size} note${notes.size === 1 ? '' : 's'} highlighted in the file tree`;
+    graphStatus.textContent = `“${wordNode.label}”: ${notes.size} note${notes.size === 1 ? '' : 's'} highlighted in the file tree`;
   } catch (err) {
     toast('Graph: ' + friendlyError(err), 'error');
   }
@@ -3215,9 +3259,14 @@ function showWordTooltip(wordNode, x, y) {
     .filter(l => l.a === wordNode || l.b === wordNode)
     .sort((l, m) => m.weight - l.weight)
     .slice(0, 5)
-    .map(l => (l.a === wordNode ? l.b : l.a).word);
-  tooltip.innerHTML = `<strong>${escapeHtml(wordNode.word)}</strong><br>In ${wordNode.frequency} notes` +
-    (partners.length ? `<br>Often with: ${escapeHtml(partners.join(', '))}` : '');
+    .map(l => (l.a === wordNode ? l.b : l.a).label);
+  const { kind, label, count } = wordNode, inNotes = (n) => 'In ' + counted(n, GRAPH_KINDS.note.name);
+  const text = kind === 'note' ? wordNode.of
+    : kind === 'token' ? `Used ${counted(count, ['time', 'times'])} in ${counted(wordNode.paths.length, GRAPH_KINDS.note.name)}`
+    : kind === 'value' ? `${wordNode.of} · ${inNotes(count)}`
+    : inNotes(wordNode.frequency ?? count);
+  tooltip.innerHTML = `<strong>${escapeHtml(label)}</strong><br>${escapeHtml(text)}` +
+    (partners.length && (!kind || kind === 'token') ? `<br>${kind ? 'Often next to' : 'Often with'}: ${escapeHtml(partners.join(', '))}` : '');
 }
 
 function hideWordTooltip() {
@@ -3850,6 +3899,10 @@ const COMMANDS = [
   { label: 'Quick Switcher', run: openSwitcher },
   { label: 'Graph: Global', run: () => showGraph('global') },
   { label: 'Graph: Current Note', run: () => showGraph('current') },
+  { label: 'Graph: Words', run: () => showGraph('word') },
+  { label: 'Graph: Tags', run: () => showGraph('tags') },
+  { label: 'Graph: Properties', run: () => showGraph('properties') },
+  { label: 'Graph: Tokens', run: () => showGraph('tokens') },
   { label: 'Search Vault', run: openSearch },
   { label: 'Search by Meaning', run: () => { setSearchOption('semantic', true, false); openSearch(); } },
   { label: 'Move Files or Folders…', run: () => openMove() },
@@ -4621,8 +4674,22 @@ async function localizeAllDialog() {
 let graphFilter = '';
 document.getElementById('graph-filter').addEventListener('input', (e) => {
   graphFilter = e.target.value.trim().toLowerCase();
+  filterGraph();
   drawGraph();
 });
+// Tags and properties are shown with what they are linked to: a tag alone,
+// without its notes, says nothing.
+function filterGraph() {
+  const found = new Set(graphNodes.filter(n => n.label.toLowerCase().includes(graphFilter)));
+  const shown = new Set(found);
+  if (graphMode === 'tags' || graphMode === 'properties') {
+    for (const { a, b } of graphLinks) {
+      if (found.has(a)) shown.add(b);
+      if (found.has(b)) shown.add(a);
+    }
+  }
+  for (const n of graphNodes) n.hidden = !shown.has(n);
+}
 
 // ---- Daily note & templates ----
 async function openDailyNote() {

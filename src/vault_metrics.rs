@@ -119,7 +119,7 @@ impl Tally {
 }
 
 /// Whitespace and control characters made visible in a table.
-fn visible(text: &str) -> String {
+pub fn visible(text: &str) -> String {
     text.chars()
         .map(|c| match c {
             ' ' => "␣".to_string(),
@@ -184,6 +184,44 @@ fn freq_section(label: &str, map: HashMap<String, usize>, total: usize) -> Metri
     MetricsSection { label: format!("{label} ({distinct})"), markdown }
 }
 
+/// Call `work` for 0..`total` on several threads, each adding to a result of
+/// its own. Stops with the error "cancelled" once `run` is not the latest.
+pub fn in_parallel<T: Default + Send>(
+    total: usize,
+    run: u64,
+    progress: impl Fn(usize, usize) + Sync,
+    work: impl Fn(usize, &mut T) + Sync,
+) -> Result<Vec<T>, String> {
+    let next = AtomicUsize::new(0);
+    // Leave cores free: the window should stay responsive.
+    let workers = (std::thread::available_parallelism().map_or(2, |n| n.get()) / 2).clamp(1, 8);
+    let results = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut local = T::default();
+                    while RUN.load(Ordering::SeqCst) == run {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        if i >= total {
+                            break;
+                        }
+                        work(i, &mut local);
+                        if i % 100 == 0 {
+                            progress(i, total);
+                        }
+                    }
+                    local
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+    });
+    if RUN.load(Ordering::SeqCst) != run {
+        return Err("cancelled".to_string());
+    }
+    Ok(results)
+}
+
 /// Analyze the vault; `progress(done, total)` is called now and then.
 /// `run` is the id returned by `cancel`; a later `cancel` stops this run.
 pub fn analyze(root: &Path, run: u64, progress: impl Fn(usize, usize) + Sync) -> Result<Vec<MetricsSection>, String> {
@@ -194,33 +232,10 @@ pub fn analyze(root: &Path, run: u64, progress: impl Fn(usize, usize) + Sync) ->
     vault_files(root, &mut files);
     let openai = tiktoken_rs::o200k_base_singleton();
     let claude = tiktoken_rs::cl100k_base_singleton();
-    let next = AtomicUsize::new(0);
-    // Leave cores free: the window should stay responsive.
-    let workers = (std::thread::available_parallelism().map_or(2, |n| n.get()) / 2).clamp(1, 8);
+    let parts = in_parallel(files.len(), run, progress, |i, local: &mut Tally| local.add_file(&files[i], openai, claude))?;
     let mut tally = Tally::default();
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut local = Tally::default();
-                    while RUN.load(Ordering::SeqCst) == run {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(file) = files.get(i) else { break };
-                        local.add_file(file, openai, claude);
-                        if i % 100 == 0 {
-                            progress(i, files.len());
-                        }
-                    }
-                    local
-                })
-            })
-            .collect();
-        for h in handles {
-            tally.merge(h.join().unwrap_or_default());
-        }
-    });
-    if RUN.load(Ordering::SeqCst) != run {
-        return Err("cancelled".to_string());
+    for part in parts {
+        tally.merge(part);
     }
 
     let mut summary = String::from("| Metric | Value |\n| --- | --- |\n");
@@ -290,6 +305,17 @@ mod tests {
         assert!(summary.contains("| Text files analyzed | 4 |"), "{summary}");
         assert!(summary.contains("| Words | 8 |"), "{summary}");
         assert!(sections[2].markdown.contains("| 1 | `alpha` | 3 |"));
+
+        write("t1.md", b"zebra graph, zebra graph and zebra graph");
+        write("t2.md", b"a zebra");
+        let graph = crate::vault_graphs::tokens(dir.path(), cancel(), |_, _| {}).unwrap();
+        let graph = serde_json::to_value(graph).unwrap();
+        let node = graph["nodes"].as_array().unwrap().iter().find(|n| n["label"] == "␣graph").unwrap();
+        assert_eq!(node["count"], 3);
+        let notes: Vec<_> = node["notes"].as_array().unwrap().iter().map(|i| &graph["notes"][i.as_u64().unwrap() as usize]).collect();
+        assert_eq!(notes, ["t1.md"]);
+        assert!(graph["links"].as_array().unwrap().iter().any(|l| l["target"] == node["id"] && l["weight"] == 2), "{graph}");
+        assert!(!graph["nodes"].as_array().unwrap().iter().any(|n| n["label"] == "␣and"));
 
         let old = cancel();
         cancel();

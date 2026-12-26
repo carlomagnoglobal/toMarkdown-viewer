@@ -31,6 +31,7 @@ mod diagrams;
 mod syntax;
 mod vault;
 mod move_items;
+mod vault_graphs;
 mod vault_metrics;
 mod vault_search;
 mod viewers;
@@ -751,6 +752,28 @@ async fn graph_data(root: String, focus: Option<String>) -> Result<serde_json::V
         .map(|(a, b)| serde_json::json!({ "source": a, "target": b }))
         .collect();
     Ok(serde_json::json!({ "nodes": nodes, "links": links }))
+}
+
+#[tauri::command]
+async fn tag_graph(root: String) -> Result<vault_graphs::Graph, String> {
+    blocking(move || vault_graphs::tags(Path::new(&root))).await
+}
+
+#[tauri::command]
+async fn property_graph(root: String) -> Result<vault_graphs::Graph, String> {
+    blocking(move || vault_graphs::properties(Path::new(&root))).await
+}
+
+/// Stopped like `vault_metrics`, and reports its progress the same way.
+#[tauri::command]
+async fn token_graph(app: tauri::AppHandle, root: String) -> Result<vault_graphs::Graph, String> {
+    let run = vault_metrics::cancel();
+    blocking(move || {
+        vault_graphs::tokens(Path::new(&root), run, |done, total| {
+            let _ = app.emit("vault-metrics-progress", (done, total));
+        })
+    })
+    .await
 }
 
 /// A ranked wikilink-completion candidate.
@@ -2456,7 +2479,7 @@ fn main() {
             list_tree, open_file, view_binary, pick_folder, pick_file,
             watch_tree, watch_file, export_html, read_text_file,
             note_info, vault_overview, vault_search, vault_tasks,
-            resolve_wikilink, graph_data, quick_list, wikilink_complete,
+            resolve_wikilink, graph_data, tag_graph, property_graph, token_graph, quick_list, wikilink_complete,
             read_source, save_file, render_markdown, toggle_task,
             create_note, rename_note, set_frontmatter, paste_image, store_attachment, store_url_attachment, tag_list,
             scan_external_links, localize_link,
