@@ -720,6 +720,54 @@
   .xml-row.attribute .xml-name { color: #b3541e; }
   .xml-row.comment { color: var(--muted); font-style: italic; }
   .xml-error { padding: 8px 12px; margin-bottom: 12px; border: 1px solid #c33; border-radius: 6px; font-size: 13px; }
+  .pim { display: flex; height: 100%; background: var(--bg); color: var(--fg); user-select: text; -webkit-user-select: text; }
+  .pim-list { flex: none; width: min(300px, 40%); overflow: auto; box-sizing: border-box; border-right: 1px solid var(--border); }
+  .pim-list input { position: sticky; top: 0; z-index: 1; width: calc(100% - 16px); margin: 8px; padding: 5px 9px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; font-size: 13px; }
+  .pim-list button { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; width: 100%; padding: 7px 12px; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+  .pim-list button:hover { background: var(--hover); }
+  .pim-list button.active { background: var(--active); }
+  .pim-list b, .pim-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pim-list span { grid-column: 1 / -1; min-height: 1.2em; color: var(--muted); }
+  .pim-list small { color: var(--muted); line-height: 1.6; }
+  .pim-main { flex: 1; min-width: 0; overflow: auto; padding: 18px 24px 30px; box-sizing: border-box; outline: none; }
+  .pim-main h2 { margin: 0 0 10px; font-size: 19px; overflow-wrap: anywhere; }
+  .pim-main a { color: var(--accent); }
+  .pim-note { margin: 6px 0 10px; color: var(--muted); font-size: 13px; }
+  .pim-list .pim-note { margin: 12px; }
+  .pim-fields { border-collapse: collapse; font-size: 13px; line-height: 1.5; }
+  .pim-fields th { padding: 2px 16px 2px 0; color: var(--muted); font-weight: 400; text-align: left; vertical-align: top; white-space: nowrap; }
+  .pim-fields td { padding: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pim-text { margin-top: 16px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+  .pim-fields .pim-text { margin: 0; font-size: inherit; line-height: inherit; }
+  .mail-files { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 13px; }
+  .mail-files li { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 6px 4px 10px; border: 1px solid var(--border); border-radius: 6px; box-sizing: border-box; }
+  .mail-files small { flex: none; color: var(--muted); }
+  .mail-files button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+  .mail-files .save, .mail-bar button, .cal-bar button { flex: none; padding: 2px 9px; border: 1px solid var(--border); border-radius: 5px; background: none; color: var(--fg); font: inherit; font-size: 12px; cursor: pointer; }
+  .mail-files .save:hover, .mail-bar button:hover, .cal-bar button:hover { background: var(--hover); }
+  .mail-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 8px; font-size: 12px; color: var(--muted); }
+  .mail-bar:empty { display: none; }
+  .mail-bar span { margin-left: 8px; }
+  .mail-bar button.active { border-color: var(--accent); color: var(--accent); }
+  .mail-page { display: block; width: 100%; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+  .mail-headers { margin-top: 20px; font-size: 13px; color: var(--muted); }
+  .mail-headers summary { cursor: pointer; }
+  .mail-headers table { margin-top: 8px; font-size: 12px; }
+  .contact-head { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; }
+  .contact-head h2, .contact-head p { margin: 0; }
+  .contact-photo { flex: none; display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; object-fit: cover; background: var(--active); font-size: 26px; }
+  .cal-bar { display: flex; align-items: center; gap: 6px; margin: 22px 0 8px; font-size: 14px; }
+  .cal-bar b { margin-left: 8px; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: solid var(--border); border-width: 1px 0 0 1px; font-size: 12px; }
+  .cal-name { padding: 4px 6px; border: solid var(--border); border-width: 0 1px 1px 0; color: var(--muted); overflow: hidden; }
+  .cal-day { min-height: 74px; padding: 3px; border: solid var(--border); border-width: 0 1px 1px 0; box-sizing: border-box; }
+  .cal-day > span { display: inline-block; min-width: 20px; padding: 1px 3px; text-align: center; border-radius: 10px; }
+  .cal-day.other > span { opacity: .45; }
+  .cal-day.today > span { background: var(--accent); color: #fff; }
+  .cal-day button { display: block; width: 100%; margin-top: 2px; padding: 1px 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid transparent; border-radius: 4px; background: var(--active); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+  .cal-day button.active { border-color: var(--accent); }
+  .cal-day button.off { text-decoration: line-through; opacity: .7; }
+  .cal-day small { color: var(--muted); padding: 0 5px; }
   .science { display: flex; height: 100%; background: var(--bg); color: var(--fg); }
   .science-list { flex: none; width: 250px; overflow: auto; padding: 8px 6px; box-sizing: border-box; border-right: 1px solid var(--border); }
   .science-list button { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 4px 10px; border: 0; border-radius: 5px; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
@@ -1518,6 +1566,7 @@
 <script src="js/models.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/science.js"></script>
+<script src="js/mail.js"></script>
 <script src="js/search.js"></script>
 <script src="js/move.js"></script>
 <script>
@@ -2166,7 +2215,7 @@ async function openFile(path, remember = true, preserveScroll = false) {
     showXmlTree();
     postRender(contentBox);
     document.title = r.title + ' — toMarkdown Viewer';
-    document.getElementById('stats').textContent = ['image', 'hex', ...VIEWER_KINDS].includes(r.kind) && !['html', 'csv', 'playlist', 'subtitle'].includes(r.kind) ? formatFileSize(r.size)
+    document.getElementById('stats').textContent = ['image', 'hex', ...VIEWER_KINDS].includes(r.kind) && !(r.kind === 'html' || (TEXT_VIEWERS.includes(r.kind) && r.words)) ? formatFileSize(r.size)
       : `${r.words.toLocaleString()} words · ${r.chars.toLocaleString()} chars · ~${Math.ceil(r.chars / 4).toLocaleString()} tokens (est.) · ~${r.read_minutes} min read`
         + (r.editable ? '' : ' · read-only');
     buildToc();

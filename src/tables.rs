@@ -613,11 +613,37 @@ pub fn zip_view(path: &Path, index: usize) -> Result<PathBuf, String> {
     let mut archive = zip(path)?;
     let name = archive.by_index_raw(index).map_err(|e| e.to_string())?.enclosed_name();
     let name = name.as_deref().and_then(Path::file_name).ok_or("This entry has no usable name")?.to_owned();
-    let to = std::env::temp_dir().join(format!("tomarkdown-zip-{}", uuid::Uuid::new_v4())).join(name);
+    let to = temporary_place().join(name);
     unpack(&mut archive, index, &to, &mut { MAX_UNPACKED })?;
+    make_readonly(&to)?;
+    Ok(to)
+}
+
+fn temporary_place() -> PathBuf {
+    std::env::temp_dir().join(format!("tomarkdown-zip-{}", uuid::Uuid::new_v4()))
+}
+
+fn make_readonly(to: &Path) -> Result<(), String> {
     let mut permissions = std::fs::metadata(&to).map_err(|e| e.to_string())?.permissions();
     permissions.set_readonly(true);
-    std::fs::set_permissions(&to, permissions).map_err(|e| e.to_string())?;
+    std::fs::set_permissions(to, permissions).map_err(|e| e.to_string())
+}
+
+/// The name of an attachment as a plain file name: senders can write anything.
+pub fn safe_name(name: &str) -> String {
+    let name: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|\u{202e}\u{202d}\u{2066}\u{2067}".contains(c) { '_' } else { c }).collect();
+    let name = name.trim().trim_start_matches('.').trim_end_matches(['.', ' ']);
+    // Too long for a file system: the end has the type.
+    let from = name.char_indices().rev().take_while(|(i, _)| name.len() - i <= 180).last().map_or(0, |(i, _)| i);
+    if name.is_empty() { "attachment".to_string() } else { name[from..].to_string() }
+}
+
+/// Put an attachment in a temporary folder to look at it, as `zip_view` does.
+pub fn attachment_view(name: &str, data: &[u8]) -> Result<PathBuf, String> {
+    let to = temporary_place().join(safe_name(name));
+    std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(&to, data).map_err(|e| e.to_string())?;
+    make_readonly(&to)?;
     Ok(to)
 }
 
@@ -782,6 +808,22 @@ mod tests {
             std::fs::write(&file, data).unwrap();
             assert!(read(&file, &page(0, 0, 9, "")).is_err(), "{name}");
         }
+    }
+
+    #[test]
+    fn attachments_get_safe_names() {
+        for (name, safe) in [
+            ("a b.pdf", "a b.pdf"), ("../../etc/passwd", "_.._etc_passwd"), ("C:\\x\\y.txt", "C__x_y.txt"), (".bashrc", "bashrc"),
+            ("", "attachment"), ("..", "attachment"), ("a\u{202e}fdp.exe", "a_fdp.exe"), ("Список.doc", "Список.doc"),
+        ] {
+            assert_eq!(safe_name(name), safe);
+        }
+        let long = safe_name(&format!("{}.pdf", "é".repeat(400)));
+        assert!(long.len() <= 180 && long.ends_with(".pdf"));
+        let file = attachment_view("../x.txt", b"hi").unwrap();
+        assert_eq!((file.file_name().unwrap().to_str().unwrap(), std::fs::read(&file).unwrap()), ("_x.txt", b"hi".to_vec()));
+        assert!(file.starts_with(std::env::temp_dir()) && std::fs::metadata(&file).unwrap().permissions().readonly());
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
     #[test]

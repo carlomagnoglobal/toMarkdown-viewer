@@ -14,7 +14,7 @@ const BEHAVIORS = {
   auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX',
   html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', slides: 'Presentation', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'CSV table',
   table: 'Spreadsheet or database', zip: 'ZIP archive', media: 'Video or audio', playlist: 'Playlist', subtitle: 'Subtitles',
-  diagram: 'Diagram, map, 3D model or sheet music', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', science: 'Scientific data', hex: 'Binary (hex)', external: 'Default app of the system',
+  diagram: 'Diagram, map, 3D model or sheet music', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', science: 'Scientific data', mail: 'E-mail', calendar: 'Calendar', contacts: 'Contacts', hex: 'Binary (hex)', external: 'Default app of the system',
 };
 const KNOWN_TYPES = {
   markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv'],
@@ -32,15 +32,17 @@ const KNOWN_TYPES = {
   pdf: ['pdf'], postscript: ['ps', 'eps'], dvi: ['dvi'], djvu: ['djvu', 'djv'], ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2', 'fbz', 'chm'],
   comic: ['cbz', 'cbr', 'cb7', 'cbt'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'tif', 'tiff', 'jxl', 'psd', 'psb', 'heic', 'heif', 'blend'],
   font: ['ttf', 'otf', 'woff', 'woff2'], science: ['h5', 'hdf5', 'he5', 'nc', 'nc4', 'cdl', 'fits', 'fit', 'fts'],
+  mail: ['eml', 'emlx', 'mbox', 'mbx', 'msg', 'oft'], calendar: ['ics', 'ical', 'ifb', 'vcs'], contacts: ['vcf', 'vcard'],
 };
 const knownType = (ext) => Object.keys(KNOWN_TYPES).find(b => KNOWN_TYPES[b].includes(ext));
 const TEXT_KINDS = ['text', 'xml', 'latex', 'code'];
+const TEXT_VIEWERS = ['csv', 'playlist', 'subtitle', 'mail', 'calendar', 'contacts']; // viewers of files that are text
 let docSize = 0;
 let docIsXml = false; // XML by its content
 let docBehavior = 'auto'; // how the open document was opened
 // 'text', 'xml', 'latex' or 'code' for documents shown as text.
 function textKind() {
-  if (['csv', 'playlist', 'subtitle'].includes(docKind)) return 'text';
+  if (TEXT_VIEWERS.includes(docKind)) return 'text';
   if (docKind !== 'code') return null;
   let type = docBehavior === 'auto' ? knownType(typeKey(currentFile)) : docBehavior;
   if (docIsXml && !TEXT_KINDS.includes(type)) type = 'xml'; // such as the text layer of a DjVu file
@@ -550,7 +552,7 @@ function htmlToRtf(root, head) {
 }
 
 // ---- Readers ----
-const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'slides', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media', 'playlist', 'subtitle', 'font', 'science'];
+const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'slides', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media', 'playlist', 'subtitle', 'font', 'science', 'mail', 'calendar', 'contacts'];
 let viewer = null; // { close, next?, prev?, bar } of the reader on screen
 function closeViewer() {
   try { viewer?.close?.(); } catch (e) { console.warn(e); }
@@ -603,7 +605,7 @@ async function openViewer(kind, path) {
   const current = () => viewer === mine;
   if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${['word', 'slides', 'latexpdf', 'djvu'].includes(kind) || [...CALIBRE_TYPES, ...OFFICE_TABLES].includes(typeKey(path)) ? 'Converting' : 'Opening'}…</div>`;
   try {
-    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, slides: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, playlist: openPlaylist, subtitle: openSubtitles, font: openFont, science: openScience }[kind];
+    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, slides: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, playlist: openPlaylist, subtitle: openSubtitles, font: openFont, science: openScience, mail: openMail, calendar: openCalendar, contacts: openContacts }[kind];
     await open(path, mine, current, kind);
     if (current() && ['ebook', 'comic'].includes(kind) && (mine.incomplete || await invoke('is_cut_off', { path })) && current()) {
       const warning = document.createElement('div');
@@ -625,7 +627,7 @@ async function openViewer(kind, path) {
   } catch (e) {
     const rest = !/not installed|password/.test(e) && (kind === 'slides' || typeKey(path) === 'numbers') ? await invoke('slides_rest', { path }).catch(() => null) : null;
     // Not for formats that are text themselves, or when a program is missing.
-    const text = ['pdf', 'postscript', 'latexpdf', 'html', 'csv', 'playlist', 'subtitle'].includes(kind) || typeKey(path) === 'fb2' || /^This (FITS|CDL) /.test(e?.message) && !/^This FITS file is damaged or incomplete\.$/.test(e.message) || rest?.text || rest?.preview.length || /not installed|password/.test(e) ? ''
+    const text = ['pdf', 'postscript', 'latexpdf', 'html', ...TEXT_VIEWERS].includes(kind) || typeKey(path) === 'fb2' || /^This (FITS|CDL) /.test(e?.message) && !/^This FITS file is damaged or incomplete\.$/.test(e.message) || rest?.text || rest?.preview.length || /not installed|password/.test(e) ? ''
       : await invoke('found_text', { path }).catch(() => '');
     if (!current()) return;
     closeViewer();
@@ -1554,7 +1556,7 @@ const BARS = {
     ['Find', 'Find text', findInDocument], ['Duplicate', 'Duplicate this file', () => duplicateFile()], DEFAULT_APP]],
   viewer: () => {
     const v = viewer || {};
-    if (['csv', 'playlist', 'subtitle'].includes(docKind) && docEditable) v.edit = () => setViewMode('split');
+    if (TEXT_VIEWERS.includes(docKind) && docEditable) v.edit = () => setViewMode('split');
     const items = v.edit ? [['Edit', `Edit the text (${MOD}+E)`, v.edit], '|'] : docKind === 'latexpdf' ? [['Back to source', 'Show the LaTeX source', () => openFile(currentFile, false)], '|'] : [];
     if (v.go) {
       const input = document.createElement('input');
