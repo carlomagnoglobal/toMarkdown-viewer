@@ -14,7 +14,7 @@ const BEHAVIORS = {
   auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX',
   html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'CSV table',
   table: 'Spreadsheet or database', zip: 'ZIP archive', media: 'Video or audio',
-  diagram: 'Diagram, map or 3D model', ebook: 'E-book', comic: 'Comic book', image: 'Image', hex: 'Binary (hex)', external: 'Default app of the system',
+  diagram: 'Diagram, map or 3D model', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', hex: 'Binary (hex)', external: 'Default app of the system',
 };
 const KNOWN_TYPES = {
   markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv'],
@@ -28,7 +28,8 @@ const KNOWN_TYPES = {
   diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'stl'],
   html: ['html', 'htm', 'xhtml', 'mht', 'mhtm', 'mhtml'], rtf: ['rtf'], word: ['doc', 'docx', 'docm', 'dot', 'dotx', 'dotm', 'odt', 'ott'],
   pdf: ['pdf'], postscript: ['ps', 'eps'], dvi: ['dvi'], djvu: ['djvu', 'djv'], ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2'],
-  comic: ['cbz', 'cbr', 'cb7', 'cbt'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'],
+  comic: ['cbz', 'cbr', 'cb7', 'cbt'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'tif', 'tiff', 'jxl', 'psd', 'psb', 'heic', 'heif'],
+  font: ['ttf', 'otf', 'woff', 'woff2'],
 };
 const knownType = (ext) => Object.keys(KNOWN_TYPES).find(b => KNOWN_TYPES[b].includes(ext));
 const TEXT_KINDS = ['text', 'xml', 'latex', 'code'];
@@ -547,7 +548,7 @@ function htmlToRtf(root, head) {
 }
 
 // ---- Readers ----
-const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media'];
+const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media', 'font'];
 let viewer = null; // { close, next?, prev?, bar } of the reader on screen
 function closeViewer() {
   try { viewer?.close?.(); } catch (e) { console.warn(e); }
@@ -569,7 +570,7 @@ async function openViewer(kind, path) {
   const current = () => viewer === mine;
   if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${['word', 'latexpdf', 'djvu'].includes(kind) ? 'Converting' : 'Opening'}…</div>`;
   try {
-    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia }[kind];
+    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, font: openFont }[kind];
     await open(path, mine, current, kind);
     if (current()) renderDocBar();
   } catch (e) {
@@ -720,6 +721,70 @@ async function openMedia(path, me, current) {
   box.className = 'media-view';
   box.append(player);
   viewerWrap.replaceChildren(box);
+}
+
+// ---- Fonts: sample text in several sizes, and the characters they have ----
+const FONT_SETS = [['Basic Latin', 0x21, 0x7e], ['Latin-1', 0xa1, 0xff], ['Latin Extended', 0x100, 0x17f], ['Greek', 0x370, 0x3ff], ['Cyrillic', 0x400, 0x45f],
+  ['Hebrew', 0x5d0, 0x5ea], ['Arabic', 0x621, 0x64a], ['Punctuation', 0x2010, 0x203a], ['Currency', 0x20a0, 0x20bf], ['Arrows', 0x2190, 0x21ff],
+  ['Mathematics', 0x2200, 0x22ff], ['Boxes and shapes', 0x2500, 0x25ff], ['Hiragana and Katakana', 0x3041, 0x30ff], ['Private use (icons)', 0xe000, 0xf8ff]];
+const MAX_FONT_CHARS = 2000; // of a set; Chinese fonts have tens of thousands
+let fontNumber = 0;
+async function openFont(path, me, current) {
+  const [bytes, info] = await Promise.all([invoke('read_document', { path, convert: null }), invoke('font_info', { path })]);
+  const family = 'shown-font-' + ++fontNumber, face = new FontFace(family, bytes);
+  try { await face.load(); } catch { throw new Error('The font is damaged, or its format is not supported'); }
+  if (!current()) return;
+  document.fonts.add(face);
+  me.close = () => document.fonts.delete(face);
+
+  const view = document.createElement('div');
+  view.className = 'font-view';
+  view.tabIndex = 0;
+  const text = document.createElement('input'), lines = document.createElement('div');
+  text.value = 'The quick brown fox jumps over the lazy dog 0123456789';
+  text.setAttribute('aria-label', 'Sample text');
+  const show = () => lines.replaceChildren(...[12, 16, 24, 36, 48, 72].map(size => {
+    const line = document.createElement('div'), label = document.createElement('small'), sample = document.createElement('span');
+    line.className = 'font-line';
+    label.textContent = size;
+    sample.textContent = text.value;
+    sample.style.font = `${size}px "${family}"`;
+    line.append(label, sample);
+    return line;
+  }));
+  text.oninput = show;
+  show();
+  view.append(text, lines);
+  if (info?.name) {
+    const name = document.createElement('h1');
+    name.textContent = info.name;
+    view.prepend(name);
+  }
+  // Each character goes in the first set it belongs to.
+  const sets = [...FONT_SETS.map(([name, from, to]) => ({ name, from, to, chars: [], count: 0 })), { name: 'Other characters', from: 0, to: Infinity, chars: [], count: 0 }];
+  for (const [first, last] of info?.chars || []) {
+    for (let c = first; c <= last; c++) {
+      const text = String.fromCodePoint(c);
+      if (/[\p{Cc}\p{Cf}\p{Cs}\p{Z}]/u.test(text)) continue; // nothing to see
+      const set = sets.find(s => c >= s.from && c <= s.to);
+      if (++set.count <= MAX_FONT_CHARS) set.chars.push(text);
+    }
+  }
+  for (const { name, chars, count } of sets) {
+    if (!count) continue;
+    const title = document.createElement('h2'), grid = document.createElement('div');
+    title.textContent = `${name} (${count.toLocaleString()}${count > chars.length ? `, the first ${chars.length.toLocaleString()} shown` : ''})`;
+    grid.className = 'font-chars';
+    grid.style.fontFamily = `"${family}"`;
+    grid.append(...chars.map(c => {
+      const cell = document.createElement('span');
+      cell.textContent = c;
+      cell.title = 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
+      return cell;
+    }));
+    view.append(title, grid);
+  }
+  viewerWrap.replaceChildren(view);
 }
 
 // DjVu-XML has the text of a document, and often where each word stands.

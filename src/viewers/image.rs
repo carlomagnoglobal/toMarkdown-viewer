@@ -18,9 +18,17 @@ pub struct ImageViewer {
     height: u32,
     /// File size in bytes
     file_size: u64,
+    /// The picture to show with its MIME type, if not the file itself
+    shown: Option<(String, Vec<u8>)>,
 }
 
 impl ImageViewer {
+    /// Show `bytes` in place of the file, such as a converted picture.
+    pub fn showing(mut self, mime: &str, bytes: Vec<u8>) -> Self {
+        self.shown = Some((mime.to_string(), bytes));
+        self
+    }
+
     /// Creates a new ImageViewer
     ///
     /// # Arguments
@@ -50,6 +58,7 @@ impl ImageViewer {
             width,
             height,
             file_size,
+            shown: None,
         })
     }
 
@@ -85,6 +94,7 @@ impl ImageViewer {
             width,
             height,
             file_size,
+            shown: None,
         })
     }
 }
@@ -123,14 +133,17 @@ fn base64_encode(data: &[u8]) -> String {
 impl FileViewer for ImageViewer {
     fn render(&self) -> Result<String, ViewerError> {
         // Read image file and convert to base64 data URL
-        let image_data = std::fs::read(&self.path)
-            .map_err(|e| ViewerError::IoError(format!("Failed to read image: {}", e)))?;
-
-        // Encode as base64
-        let encoded = base64_encode(&image_data);
-        let subtype = match self.format.to_lowercase() {
-            f if f == "svg" => "svg+xml".to_string(),
-            f => f,
+        let (mime, encoded) = match &self.shown {
+            Some((mime, bytes)) => (mime.clone(), base64_encode(bytes)),
+            None => {
+                let image_data = std::fs::read(&self.path)
+                    .map_err(|e| ViewerError::IoError(format!("Failed to read image: {}", e)))?;
+                let subtype = match self.format.to_lowercase() {
+                    f if f == "svg" => "svg+xml".to_string(),
+                    f => f,
+                };
+                (format!("image/{subtype}"), base64_encode(&image_data))
+            }
         };
         // Drawings have no size in pixels.
         let dimensions = if self.width > 0 {
@@ -138,7 +151,7 @@ impl FileViewer for ImageViewer {
         } else {
             String::new()
         };
-        let data_url = format!("data:image/{subtype};base64,{encoded}");
+        let data_url = format!("data:{mime};base64,{encoded}");
 
         // Format file size nicely
         let file_size_display = if self.file_size > 1024 * 1024 {

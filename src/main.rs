@@ -22,6 +22,7 @@ mod tables;
 mod config;
 mod export;
 mod file_types;
+mod fonts;
 mod image_zoom;
 mod logging;
 mod render;
@@ -31,6 +32,7 @@ mod diagrams;
 mod syntax;
 mod vault;
 mod move_items;
+mod pictures;
 mod vault_graphs;
 mod vault_metrics;
 mod vault_search;
@@ -171,6 +173,7 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         // The frontend loads these itself.
         Some("table") => return Ok(rendered(String::new(), "", "table", false)),
         Some("zip") => return Ok(rendered(String::new(), "", "zip", false)),
+        Some("font") => return Ok(rendered(String::new(), "", "font", false)),
         Some("media") => return Ok(rendered(String::new(), "", "media", false)),
         Some("ebook") => return Ok(rendered(String::new(), "", "ebook", false)),
         Some("comic") => return Ok(rendered(String::new(), "", "comic", false)),
@@ -211,10 +214,26 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
             Ok(rendered(html, &content, "code", can_edit && utf8))
         }
         FileType::Image { format } => {
-            let (width, height) = extract_image_dimensions(&p).unwrap_or((0, 0));
-            let html = ImageViewer::new(p.clone(), format, width, height)
-                .and_then(|v| v.render())
-                .map_err(|e| e.to_string())?;
+            let picture = {
+                let (p, format) = (p.clone(), format.clone());
+                blocking(move || pictures::load_checked(&p, &format)).await
+            };
+            let html = match picture {
+                Ok(picture) => {
+                    let (width, height) = picture.size.unwrap_or((0, 0));
+                    let html = ImageViewer::new(p.clone(), format, width, height)
+                        .and_then(|v| v.showing(&picture.mime, picture.bytes.clone()).render())
+                        .map_err(|e| e.to_string())?;
+                    // The webview shows what it can, which may be nothing.
+                    if picture.damaged {
+                        format!("<div class=\"picture-warning\" role=\"alert\">This image is damaged. It may look blank or incomplete.</div>{html}")
+                    } else {
+                        html
+                    }
+                }
+                // The frontend adds what else can be done with the file.
+                Err(e) => format!("<div class=\"viewer-note picture-failed\"><p>{}</p></div>", syntax::escape_html(&e)),
+            };
             Ok(rendered(html, "", "image", false))
         }
         // The frontend asks how to show binary files (see view_binary).
@@ -254,6 +273,7 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
         "mp4" | "m4v" | "mov" | "webm" | "mkv" | "mp3" | "m4a" | "aac" | "ogg" | "opus" | "flac" | "wav" => "media",
         "dvi" => "dvi",
         "svg" => "image",
+        "ttf" | "otf" | "woff" | "woff2" => "font",
         "epub" | "kepub" | "azw" | "azw3" | "azw4" | "kfx" | "mobi" | "prc" | "fb2" | "fbz" => "ebook",
         "cbz" | "cbr" | "cb7" | "cbt" => "comic",
         "pdf" => "pdf",
@@ -312,6 +332,12 @@ async fn read_document(path: String, convert: Option<String>) -> Result<tauri::i
         }
     })
     .await
+}
+
+/// Nothing if the font's tables cannot be read.
+#[tauri::command]
+async fn font_info(path: String) -> Result<Option<fonts::FontInfo>, String> {
+    blocking(move || Ok(fonts::info(&std::fs::read(&path).map_err(|e| e.to_string())?))).await
 }
 
 /// The text in a file that its viewer cannot show; empty if there is none.
@@ -431,15 +457,6 @@ fn open_with_system(target: &str) -> Result<(), String> {
     // Reap it in the background; some openers stay alive with the app.
     std::thread::spawn(move || child.wait());
     Ok(())
-}
-
-/// Extract image dimensions from a file using the image crate.
-/// Returns (width, height) on success, None if dimensions cannot be determined.
-fn extract_image_dimensions(path: &Path) -> Option<(u32, u32)> {
-    use image::ImageReader;
-    let reader = ImageReader::open(path).ok()?;
-    let dimensions = reader.into_dimensions().ok()?;
-    Some(dimensions)
 }
 
 /// View binary file in specified format
@@ -1134,7 +1151,7 @@ struct StoredAttachment {
     embed: String,
 }
 
-const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tiff", "tif"];
+use pictures::EXTENSIONS as IMAGE_EXTS;
 
 /// Find a filename of the form `stem.ext` (or `stem N.ext` for `N >= 2`) that
 /// does not already exist in `dir`.
@@ -2541,7 +2558,7 @@ fn main() {
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
             text_metrics, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
             file_stamp, save_document, backup_text, backup_file, read_rtf, parse_rtf, read_document,
-            comic_pages, comic_page, found_text, save_picture, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
+            comic_pages, comic_page, found_text, font_info, save_picture, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
             word_graph_data, index_vault_words, delta_index_vault_words, word_graph_notes,
             commands::file_ops::duplicate_file, commands::file_ops::create_markdown_note,
             commands::preview::get_file_preview,
@@ -2750,7 +2767,7 @@ mod tests {
             let r = open_file(p.display().to_string(), None, open_as.map(String::from));
             tauri::async_runtime::block_on(r).unwrap()
         };
-        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ott", "word"), ("a.svg", "image"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code")] {
+        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code")] {
             assert_eq!(open(name, b"x", None).kind, kind, "{name}");
         }
         let rtf = open("a.rtf", br"{\rtf1 one two\par}", None);
