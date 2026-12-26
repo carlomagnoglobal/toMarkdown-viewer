@@ -8086,6 +8086,7 @@ dependencies = [
  "brotli-decompressor 6.4.2",
  "bzip2",
  "calamine",
+ "cfb 0.14.0",
  "chrono",
  "crc32fast",
  "csv",

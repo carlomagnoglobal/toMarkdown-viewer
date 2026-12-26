@@ -284,6 +284,7 @@ fn run(command: &mut Command, limit: Duration) -> Result<bool, String> {
     }
 }
 
+pub const PROTECTED: &str = "This file is protected with a password. Open it in its own app.";
 const NOT_CONVERTED: &str = "The file could not be converted; it may be damaged or protected";
 
 /// Run a converter that writes `output`, stopping it after `limit`.
@@ -383,6 +384,14 @@ pub fn latex_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
 
 /// Word documents and templates, old and new, through LibreOffice.
 pub fn office_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
+    office_convert(path, "pdf")
+}
+
+/// Convert a document with LibreOffice to "pdf" or "xlsx".
+pub fn office_convert(path: &Path, to: &str) -> Result<Vec<u8>, String> {
+    if crate::slides::is_encrypted(path) {
+        return Err(PROTECTED.into());
+    }
     static OFFICE: Mutex<()> = Mutex::new(()); // one at a time per profile
     let office = installed(&[
         "soffice",
@@ -405,10 +414,10 @@ pub fn office_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
         command.arg("--infilter=MS Word 2007 XML Template");
     }
     command
-        .args(["--convert-to", "pdf", "--outdir"])
+        .args(["--convert-to", to, "--outdir"])
         .arg(&work.0)
         .arg(path);
-    let output = work.0.join(path.file_stem().unwrap_or_default()).with_added_extension("pdf");
+    let output = work.0.join(path.file_stem().unwrap_or_default()).with_added_extension(to);
     convert(command, &output, Duration::from_secs(120))
 }
 

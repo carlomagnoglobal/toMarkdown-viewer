@@ -12,13 +12,13 @@ const htmlTabs = document.getElementById('html-tabs');
 // ---- File types: how each extension opens ----
 const BEHAVIORS = {
   auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX',
-  html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'CSV table',
+  html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', slides: 'Presentation', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'CSV table',
   table: 'Spreadsheet or database', zip: 'ZIP archive', media: 'Video or audio', playlist: 'Playlist', subtitle: 'Subtitles',
   diagram: 'Diagram, map, 3D model or sheet music', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', hex: 'Binary (hex)', external: 'Default app of the system',
 };
 const KNOWN_TYPES = {
   markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv'],
-  table: ['xlsx', 'xlsm', 'xlsb', 'xls', 'ods', 'parquet', 'orc', 'avro', 'sqlite', 'sqlite3', 'db', 'db3'], zip: ['zip', 'jar'],
+  table: ['xlsx', 'xlsm', 'xlsb', 'xls', 'xltx', 'xltm', 'xlt', 'ods', 'ots', 'fods', 'numbers', 'parquet', 'orc', 'avro', 'sqlite', 'sqlite3', 'db', 'db3'], zip: ['zip', 'jar'],
   media: ['mp4', 'm4v', 'mov', '3gp', 'webm', 'mkv', 'avi', 'mpeg', 'mpg', 'ogv', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'wav'], playlist: ['m3u', 'm3u8', 'pls'],
   subtitle: ['srt', 'vtt', 'ass', 'ssa', 'ttml', 'dfxp', 'itt', 'smi', 'sami', 'scc', 'sbv'],
   code: ('py js mjs cjs ts tsx jsx c h cpp cc cxx hpp cs java kt kts scala go rs swift rb php pl lua r jl dart ex exs erl hs clj lisp el '
@@ -28,6 +28,7 @@ const KNOWN_TYPES = {
   latex: ['tex', 'cls', 'sty', 'bib', 'bst', 'ltx', 'dtx'],
   diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'stl', 'abc', 'musicxml', 'mxl'],
   html: ['html', 'htm', 'xhtml', 'mht', 'mhtm', 'mhtml'], rtf: ['rtf'], word: ['doc', 'docx', 'docm', 'dot', 'dotx', 'dotm', 'odt', 'ott'],
+  slides: ['ppt', 'pptx', 'pptm', 'pps', 'ppsx', 'ppsm', 'pot', 'potx', 'potm', 'odp', 'otp', 'fodp', 'key'],
   pdf: ['pdf'], postscript: ['ps', 'eps'], dvi: ['dvi'], djvu: ['djvu', 'djv'], ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2', 'fbz', 'chm'],
   comic: ['cbz', 'cbr', 'cb7', 'cbt'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'tif', 'tiff', 'jxl', 'psd', 'psb', 'heic', 'heif'],
   font: ['ttf', 'otf', 'woff', 'woff2'],
@@ -549,7 +550,7 @@ function htmlToRtf(root, head) {
 }
 
 // ---- Readers ----
-const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media', 'playlist', 'subtitle', 'font'];
+const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'slides', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media', 'playlist', 'subtitle', 'font'];
 let viewer = null; // { close, next?, prev?, bar } of the reader on screen
 function closeViewer() {
   try { viewer?.close?.(); } catch (e) { console.warn(e); }
@@ -565,14 +566,44 @@ function setPosition(path, value) {
   all[path] = value;
   localStorage.setItem('positions', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-200))));
 }
+const OFFICE_TABLES = ['numbers', 'fods']; // read by LibreOffice only
 const CALIBRE_TYPES = ['kfx', 'chm']; // read by Calibre only
+function foundText(text) {
+  const found = document.createElement('div');
+  found.className = 'found-text';
+  found.innerHTML = '<p>This is the text found in it:</p><pre></pre>';
+  found.lastChild.textContent = text;
+  return found;
+}
+
+// Whether the first pages of a PDF are one plain color.
+async function isBlank(pdf) {
+  const canvas = document.createElement('canvas'), context = canvas.getContext('2d', { willReadFrequently: true });
+  for (let n = 1; n <= Math.min(pdf.numPages, 5); n++) {
+    const page = await pdf.getPage(n);
+    const viewport = page.getViewport({ scale: 400 / page.getViewport({ scale: 1 }).width });
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    await page.render({ canvasContext: context, viewport }).promise;
+    const pixels = new Uint32Array(context.getImageData(0, 0, canvas.width, canvas.height).data.buffer);
+    const plain = pixels[pixels.length >> 1];
+    let other = 0;
+    // The edges may be blended.
+    for (let i = 0; i < pixels.length; i++) {
+      const x = i % canvas.width, y = Math.floor(i / canvas.width);
+      if (pixels[i] !== plain && x > 1 && y > 1 && x < canvas.width - 2 && y < canvas.height - 2 && ++other > 20) return false;
+    }
+  }
+  return true;
+}
+
 async function openViewer(kind, path) {
   closeViewer();
   const mine = viewer = { close() {} };
   const current = () => viewer === mine;
-  if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${['word', 'latexpdf', 'djvu'].includes(kind) || CALIBRE_TYPES.includes(typeKey(path)) ? 'Converting' : 'Opening'}…</div>`;
+  if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${['word', 'slides', 'latexpdf', 'djvu'].includes(kind) || [...CALIBRE_TYPES, ...OFFICE_TABLES].includes(typeKey(path)) ? 'Converting' : 'Opening'}…</div>`;
   try {
-    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, playlist: openPlaylist, subtitle: openSubtitles, font: openFont }[kind];
+    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, slides: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, playlist: openPlaylist, subtitle: openSubtitles, font: openFont }[kind];
     await open(path, mine, current, kind);
     if (current() && ['ebook', 'comic'].includes(kind) && (mine.incomplete || await invoke('is_cut_off', { path })) && current()) {
       const warning = document.createElement('div');
@@ -581,25 +612,45 @@ async function openViewer(kind, path) {
       warning.textContent = 'This file is incomplete: its end is missing. Only what is left of it is shown.';
       viewerWrap.prepend(warning);
     }
+    if (current() && kind === 'slides' && await isBlank(mine.view.pdfDocument).catch(() => false)) {
+      const { text } = await invoke('slides_rest', { path });
+      if (text && current()) {
+        const box = document.createElement('div');
+        box.className = 'blank-slides';
+        box.append('The slides of this file look blank, but they have text:', foundText(text));
+        viewerWrap.prepend(box);
+      }
+    }
     if (current()) renderDocBar();
   } catch (e) {
+    const rest = !/not installed|password/.test(e) && (kind === 'slides' || typeKey(path) === 'numbers') ? await invoke('slides_rest', { path }).catch(() => null) : null;
     // Not for formats that are text themselves, or when a program is missing.
-    const text = ['pdf', 'postscript', 'latexpdf', 'html', 'csv', 'playlist', 'subtitle'].includes(kind) || typeKey(path) === 'fb2' || /not installed/.test(e) ? ''
+    const text = ['pdf', 'postscript', 'latexpdf', 'html', 'csv', 'playlist', 'subtitle'].includes(kind) || typeKey(path) === 'fb2' || rest?.text || rest?.preview.length || /not installed|password/.test(e) ? ''
       : await invoke('found_text', { path }).catch(() => '');
     if (!current()) return;
     closeViewer();
     viewerWrap.innerHTML = `<div class="viewer-note"><p></p><div class="binary-actions"><button>Open in default app</button><button>View as hex</button></div></div>`;
-    viewerWrap.querySelector('p').textContent = /^This .* file is damaged/.test(e) ? String(e) : `This file could not be opened: ${e?.message || e}`;
+    viewerWrap.querySelector('p').textContent = /^This /.test(e) ? String(e) : `This file could not be opened: ${e?.message || e}`;
     if (text) {
       viewerWrap.firstChild.classList.add('with-text');
       const name = typeKey(path).toUpperCase();
       viewerWrap.querySelector('p').textContent = kind === 'dvi' ? 'This DVI file is damaged, so its pages cannot be shown.'
         : `This is not a real ${name} file. It has the name of one, but it only contains text.`;
-      const found = document.createElement('div');
-      found.className = 'found-text';
-      found.innerHTML = '<p>This is the text found in it:</p><pre></pre>';
-      found.lastChild.textContent = text;
-      viewerWrap.append(found);
+      viewerWrap.append(foundText(text));
+    } else if (rest?.text || rest?.preview.length) {
+      viewerWrap.firstChild.classList.add('with-text');
+      viewerWrap.querySelector('p').textContent = `This ${typeKey(path).toUpperCase()} file could not be converted; it may be damaged.`;
+      if (rest.preview.length) {
+        const found = document.createElement('div'), img = document.createElement('img');
+        found.className = 'found-text';
+        found.innerHTML = '<p>This is the preview saved in it:</p>';
+        img.alt = 'Preview';
+        img.src = URL.createObjectURL(new Blob([new Uint8Array(rest.preview)], { type: 'image/jpeg' }));
+        img.onload = img.onerror = () => URL.revokeObjectURL(img.src);
+        found.append(img);
+        viewerWrap.append(found);
+      }
+      if (rest.text) viewerWrap.append(foundText(rest.text));
     }
     const [app, hex] = viewerWrap.querySelectorAll('button');
     app.onclick = () => invoke('open_external', { path }).catch(err => showError(String(err)));

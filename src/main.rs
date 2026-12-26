@@ -28,6 +28,7 @@ mod logging;
 mod media;
 mod render;
 mod rtf;
+mod slides;
 mod state;
 mod subtitles;
 mod diagrams;
@@ -110,7 +111,7 @@ struct Rendered {
     chars: usize,
     read_minutes: usize,
     /// "markdown", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
-    /// "comic", "playlist", "subtitle", "pdf", "postscript", "dvi", "djvu", "djvutext", "latexpdf", "word", "table",
+    /// "comic", "playlist", "subtitle", "pdf", "postscript", "dvi", "djvu", "djvutext", "latexpdf", "word", "slides", "table",
     /// "csv", "zip" or "media".
     kind: &'static str,
     /// Whether the source can be edited and saved without losing data.
@@ -197,6 +198,7 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         Some("djvu" | "djvutext") => return Ok(rendered(String::new(), "", books::djvu_type(&p).unwrap_or("djvu"), false)),
         Some("latexpdf") => return Ok(rendered(String::new(), "", "latexpdf", false)),
         Some("word") => return Ok(rendered(String::new(), "", "word", false)),
+        Some("slides") => return Ok(rendered(String::new(), "", "slides", false)),
         _ => {}
     }
 
@@ -276,11 +278,16 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
             if starts_with(b"{\\rtf") { "rtf" } else { "word" }
         }
         "odt" | "ott" => "word",
+        "ppt" | "pptx" | "pptm" | "pps" | "ppsx" | "ppsm" | "potx" | "potm" | "odp" | "otp" | "fodp" => "slides",
+        // Also translations and private keys, which are text.
+        "pot" if starts_with(b"\xd0\xcf\x11\xe0") => "slides",
+        "key" if starts_with(b"PK") => "slides",
+        "numbers" if starts_with(b"PK") => "table",
         "djvu" | "djv" => match books::djvu_type(p) {
             Some(kind) => kind,
             None => return None,
         },
-        "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" | "parquet" | "orc" | "avro" => "table",
+        "xlsx" | "xlsm" | "xlsb" | "xls" | "xltx" | "xltm" | "xlt" | "ods" | "ots" | "fods" | "parquet" | "orc" | "avro" => "table",
         "db" | "db3" | "sqlite" | "sqlite3" if starts_with(tables::SQLITE_MAGIC) => "table",
         "csv" | "tsv" => "csv",
         "zip" | "jar" => "zip",
@@ -349,6 +356,7 @@ async fn read_document(path: String, convert: Option<String>) -> Result<tauri::i
             Some("dvi") => books::dvi_to_pdf(p),
             Some("latexpdf") => books::latex_to_pdf(p),
             Some("word") => books::office_to_pdf(p),
+            Some("slides") => slides::to_pdf(p),
             Some("djvu") => books::djvu_to_pdf(p),
             Some("ebook") => books::ebook_to_epub(p),
             _ => std::fs::read(p).map_err(|e| e.to_string()),
@@ -402,6 +410,12 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 async fn read_table(path: String, sheet: usize, offset: u64, limit: u64, filter: String) -> Result<tables::Table, String> {
     let page = tables::Page { sheet, offset, limit: limit.min(5000), filter: filter.to_lowercase() };
     blocking(move || tables::read(Path::new(&path), &page)).await
+}
+
+/// What is left to show of slides that do not convert or are blank.
+#[tauri::command]
+async fn slides_rest(path: String) -> Result<slides::Rest, String> {
+    blocking(move || Ok(slides::rest(Path::new(&path)))).await
 }
 
 #[tauri::command]
@@ -2617,7 +2631,7 @@ fn main() {
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
             text_metrics, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
             file_stamp, save_document, backup_text, backup_file, read_rtf, parse_rtf, read_document,
-            comic_pages, comic_page, is_cut_off, found_text, media_check, playlist_tracks, read_subtitles, font_info, save_picture, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
+            comic_pages, comic_page, is_cut_off, slides_rest, found_text, media_check, playlist_tracks, read_subtitles, font_info, save_picture, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
             word_graph_data, index_vault_words, delta_index_vault_words, word_graph_notes,
             commands::file_ops::duplicate_file, commands::file_ops::create_markdown_note,
             commands::preview::get_file_preview,
@@ -2826,12 +2840,16 @@ mod tests {
             let r = open_file(p.display().to_string(), None, open_as.map(String::from));
             tauri::async_runtime::block_on(r).unwrap()
         };
-        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.chm", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.srt", "subtitle"), ("a.VTT", "subtitle"), ("a.ass", "subtitle"), ("a.dfxp", "subtitle"), ("a.smi", "code"), ("a.scc", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code")] {
+        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.chm", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ppt", "slides"), ("a.PPTX", "slides"), ("a.ppsx", "slides"), ("a.odp", "slides"), ("a.fodp", "slides"), ("a.xltx", "table"), ("a.fods", "table"), ("a.pot", "code"), ("a.key", "code"), ("a.numbers", "code"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.srt", "subtitle"), ("a.VTT", "subtitle"), ("a.ass", "subtitle"), ("a.dfxp", "subtitle"), ("a.smi", "code"), ("a.scc", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code")] {
             assert_eq!(open(name, b"x", None).kind, kind, "{name}");
         }
         let rtf = open("a.rtf", br"{\rtf1 one two\par}", None);
         assert_eq!((rtf.kind, rtf.words, rtf.editable), ("rtf", 2, true));
         assert_eq!(open("a.doc", br"{\rtf1 one\par}", None).kind, "rtf");
+        assert_eq!(open("a.key", b"-----BEGIN PRIVATE KEY-----", None).kind, "code");
+        assert_eq!(open("a.key", b"PK\x03\x04", None).kind, "slides");
+        assert_eq!(open("a.numbers", b"PK\x03\x04", None).kind, "table");
+        assert_eq!(open("a.pot", b"\xd0\xcf\x11\xe0", None).kind, "slides");
         assert_eq!(open("a.smi", b"<SAMI>", None).kind, "subtitle");
         assert_eq!(open("a.scc", b"Scenarist_SCC V1.0", None).kind, "subtitle");
         assert_eq!(open("a.xml", b"<tt xmlns=\"http://www.w3.org/ns/ttml\"/>", None).kind, "subtitle");
