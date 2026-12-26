@@ -14,7 +14,7 @@ const BEHAVIORS = {
   auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX',
   html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'CSV table',
   table: 'Spreadsheet or database', zip: 'ZIP archive', media: 'Video or audio',
-  ebook: 'E-book', comic: 'Comic book', image: 'Image', hex: 'Binary (hex)', external: 'Default app of the system',
+  diagram: 'Diagram, map or 3D model', ebook: 'E-book', comic: 'Comic book', image: 'Image', hex: 'Binary (hex)', external: 'Default app of the system',
 };
 const KNOWN_TYPES = {
   markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv'],
@@ -25,6 +25,7 @@ const KNOWN_TYPES = {
     + 'gradle groovy cmake makefile dockerfile jenkinsfile tf proto graphql vb vbs asm diff patch').split(' '),
   xml: ['xml', 'xsd', 'xsl', 'xslt', 'rss', 'atom', 'wsdl', 'plist', 'xaml', 'csproj', 'pom', 'kml', 'gpx'],
   latex: ['tex', 'cls', 'sty', 'bib', 'bst', 'ltx', 'dtx'],
+  diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'stl'],
   html: ['html', 'htm', 'xhtml', 'mht', 'mhtm', 'mhtml'], rtf: ['rtf'], word: ['doc', 'docx', 'docm', 'dot', 'dotx', 'dotm', 'odt', 'ott'],
   pdf: ['pdf'], postscript: ['ps', 'eps'], dvi: ['dvi'], djvu: ['djvu', 'djv'], ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2'],
   comic: ['cbz', 'cbr', 'cb7', 'cbt'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'],
@@ -1216,7 +1217,7 @@ const BARS = {
     ['• List', 'Bulleted list', () => mdPrefix('- ')], ['1. List', 'Numbered list', () => mdPrefix('1. ')], ['☑ Task', 'Task list', () => mdPrefix('- [ ] ')], ['❝ Quote', 'Quote', () => mdPrefix('> ')], '|',
     ['Link', 'Web link', () => mdWrap('[', '](url)')], ['[[ ]]', 'Link to a note', () => mdWrap('[[', ']]')], ['Picture', 'Picture link', () => mdWrap('![', '](picture.png)')],
     ['Table', 'Insert a table', () => mdInsert('\n| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n')],
-    ['Code block', 'Insert a code block', () => mdWrap('\n```\n', '\n```\n')], ['Line', 'Horizontal line', () => mdInsert('\n\n---\n\n')], ['Math', 'Formula', () => mdWrap('$')]]],
+    ['Code block', 'Insert a code block', () => mdWrap('\n```\n', '\n```\n')], ['Line', 'Horizontal line', () => mdInsert('\n\n---\n\n')], ['Math', 'Formula', () => mdWrap('$')], diagramMenu()]],
   // Notepad: its menus.
   text: () => [[
     barMenu('File', 'File menu', [
@@ -1373,6 +1374,7 @@ htmlTabs.addEventListener('click', (e) => { if (e.target.dataset.mode) setViewMo
 const DOC_VIEWS = {
   html: [['rich', 'Normal', 'Edit the page as it looks'], ['split', 'HTML', 'Edit the HTML source'], ['read', 'Preview', 'See the finished page']],
   csv: [['read', 'Table', 'See the rows and columns'], ['split', 'Text', 'Edit the text']],
+  diagram: [['read', 'Drawing', 'See the drawing'], ['split', 'Source', 'Edit the source']],
   xml: [['read', 'Tree View', 'See the document as a tree'], ['split', 'XML Source', 'Edit the XML source']],
 };
 function updateRichBar() {
@@ -1399,7 +1401,7 @@ function printDocument() {
   else if (viewMode === 'read' && VIEWER_KINDS.includes(docKind)) {
     toast('Opening the default app to print');
     DEFAULT_APP[2]();
-  } else window.print();
+  } else printPage();
 }
 
 // ---- Markdown and code bar actions ----

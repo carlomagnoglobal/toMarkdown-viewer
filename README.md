@@ -18,6 +18,7 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Word and OpenDocument text** (.doc, .docx, .docm, .dot, .dotx, .dotm, .odt, .ott) through [LibreOffice](https://www.libreoffice.org/), and **DVI** through dvipdfmx (`sudo apt install texlive-binaries texlive-fonts-recommended`)
 - **Tool bars for each kind of text**: Notepad menus for plain text, a tree view and source for XML, LaTeX with PDF preview (needs pdflatex), and code with an outline
 - **DjVu** scans (.djvu, .djv) with selectable text, and DjVu-XML text files as pages, and **SVG** drawings with an XML source editor
+- **Diagrams, drawn without internet**: Mermaid, PlantUML (with C4), Graphviz (DOT), D2 and Excalidraw, plus GitHub's `geojson`, `topojson`, `stl` and `math` blocks. In notes and as files (.mmd, .puml, .gv, .dot, .d2, .excalidraw, .excalidraw.md, .geojson, .topojson, .stl), with zoom, full screen, a live preview while you type, templates to insert, and copying or saving as PNG or SVG
 - **Tables**: spreadsheets (.xlsx, .xlsm, .xlsb, .xls, .ods), CSV and TSV, SQLite databases, and Parquet, ORC and Avro files, with a row filter; large files open a page at a time
 - **ZIP archives** (.zip, .jar): look at the files inside or extract them; **video and audio** (.mp4, .webm, .mkv, .mov, .mp3, .wav and more), as far as the system has the codecs
 - **Web archives** (.mht, .mhtm, .mhtml) with their pictures, read and edited like web pages
