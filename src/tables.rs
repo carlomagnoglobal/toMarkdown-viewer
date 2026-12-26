@@ -167,7 +167,12 @@ fn spreadsheet(path: &Path, page: &Page) -> Result<Table, String> {
         None => {
             *last = None;
             let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
-            let unreadable = |e: calamine::Error| format!("This spreadsheet cannot be read: {e}");
+            let unreadable = |e: calamine::Error| {
+                if e.to_string().to_lowercase().contains("password") {
+                    return crate::books::PROTECTED.to_string();
+                }
+                format!("This {} file is damaged or incomplete.", ext.to_uppercase())
+            };
             let (names, cells) = if matches!(ext.as_str(), "numbers" | "fods") {
                 // Kept, so that the other sheets open at once.
                 static CONVERTED: Mutex<Option<Converted>> = Mutex::new(None);
@@ -641,6 +646,17 @@ mod tests {
         assert_eq!(cells(&read(&file, &page(0, 0, 9, "")).unwrap()), [["first"]]);
         let t = read(&file, &page(1, 0, 9, "")).unwrap();
         assert_eq!((t.sheets.len(), cells(&t)), (2, vec![vec!["second"]]));
+    }
+
+    #[test]
+    fn damaged_spreadsheets_say_so() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, data) in [("a.xlsx", &b"PK\x03\x04 cut off"[..]), ("a.ods", b"PK\x03\x04 cut off"), ("a.xls", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 cut off")] {
+            let file = dir.path().join(name);
+            std::fs::write(&file, data).unwrap();
+            let kind = name[2..].to_uppercase();
+            assert_eq!(read(&file, &page(0, 0, 9, "")).unwrap_err(), format!("This {kind} file is damaged or incomplete."));
+        }
     }
 
     #[test]
