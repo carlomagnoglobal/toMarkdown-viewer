@@ -14,6 +14,7 @@ pub const EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico", "tif", "tiff", "jxl", "psd", "psb", "heic", "heif",
 ];
 const DAMAGED: &str = "This image is damaged or incomplete, so it cannot be shown.";
+const UNSUPPORTED: &str = "This image uses a variant of its format that cannot be shown here.";
 /// Larger pictures are refused instead of filling the memory.
 const MAX_PIXELS: u64 = 250_000_000;
 
@@ -49,7 +50,9 @@ pub fn load_checked(path: &Path, ext: &str) -> Result<Arc<Picture>, String> {
 
 /// The picture in `path`, whose format is `ext` (lower case).
 pub fn load(path: &Path, ext: &str) -> Result<Arc<Picture>, String> {
-    if !matches!(ext, "tif" | "tiff" | "jxl" | "psd" | "psb" | "heic" | "heif") {
+    // WebKitGTK is often built without AVIF; other systems show it themselves.
+    let convert_avif = ext == "avif" && cfg!(target_os = "linux") && heif_dec().is_some();
+    if !convert_avif && !matches!(ext, "tif" | "tiff" | "jxl" | "psd" | "psb" | "heic" | "heif") {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         let size = image::ImageReader::open(path).ok().and_then(|r| r.into_dimensions().ok());
         let mime = match ext {
@@ -78,8 +81,11 @@ pub fn load(path: &Path, ext: &str) -> Result<Arc<Picture>, String> {
 }
 
 fn convert(path: &Path, ext: &str) -> Result<Picture, String> {
-    let damaged = |_| DAMAGED.to_string();
-    if matches!(ext, "heic" | "heif") {
+    let failed = |e: image::ImageError| match e {
+        image::ImageError::Unsupported(_) | image::ImageError::Limits(_) => UNSUPPORTED.to_string(),
+        _ => DAMAGED.to_string(),
+    };
+    if matches!(ext, "heic" | "heif" | "avif") {
         let bytes = heif_to_png(path)?;
         let size = image::ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Png).into_dimensions().ok();
         return Ok(Picture { mime: "image/png".into(), bytes, size, damaged: false });
@@ -88,12 +94,15 @@ fn convert(path: &Path, ext: &str) -> Result<Picture, String> {
     let picture = match ext {
         "psd" | "psb" => psd(&data)?,
         "jxl" => {
-            let decoder = jxl_oxide::integration::JxlDecoder::new(Cursor::new(data)).map_err(damaged)?;
+            let decoder = jxl_oxide::integration::JxlDecoder::new(Cursor::new(data)).map_err(failed)?;
             let (w, h) = image::ImageDecoder::dimensions(&decoder);
             check_size(w, h)?;
-            DynamicImage::from_decoder(decoder).map_err(damaged)?
+            DynamicImage::from_decoder(decoder).map_err(failed)?
         }
-        _ => image::load_from_memory_with_format(&data, ImageFormat::Tiff).map_err(damaged)?,
+        _ => match image::load_from_memory_with_format(&data, ImageFormat::Tiff) {
+            Err(image::ImageError::Unsupported(_)) => other_tiff(data)?,
+            other => other.map_err(failed)?,
+        },
     };
     // PNG has no floating point colors.
     let picture = match picture {
@@ -114,24 +123,160 @@ fn check_size(w: u32, h: u32) -> Result<(), String> {
     }
 }
 
-/// HEVC is patented, so its decoder is left to the system.
+fn heif_dec() -> Option<PathBuf> { books::installed(&["heif-dec", "heif-convert", "heif-dec.exe", "heif-convert.exe"]) }
+
+/// HEVC is patented, so its decoder is left to the system. Also for AVIF.
 fn heif_to_png(path: &Path) -> Result<Vec<u8>, String> {
     // Too short for a picture: do not ask to install a program for it.
     if std::fs::metadata(path).map_or(0, |m| m.len()) < 100 {
         return Err(DAMAGED.into());
     }
     let output = books::temp_output("png");
-    let mut command;
+    let failed = "This image could not be converted. It is damaged, or the decoder for it is missing (on Ubuntu: sudo apt install libheif-plugin-libde265).";
     if let Some(sips) = books::installed(&["/usr/bin/sips"]) {
-        command = std::process::Command::new(sips);
+        let mut command = std::process::Command::new(sips);
         command.args(["-s", "format", "png"]).arg(path).arg("--out").arg(&output);
-    } else {
-        let heif = books::installed(&["heif-dec", "heif-convert", "heif-dec.exe", "heif-convert.exe"])
-            .ok_or("Showing HEIC images needs heif-dec (on Ubuntu: sudo apt install libheif-examples), which is not installed.")?;
-        command = std::process::Command::new(heif);
-        command.arg(path).arg(&output);
+        return books::convert(command, &output, Duration::from_secs(60)).map_err(|_| DAMAGED.into());
     }
-    books::convert(command, &output, Duration::from_secs(60)).map_err(|_| DAMAGED.into())
+    let heif = heif_dec()
+        .ok_or("Showing HEIC images needs heif-dec (on Ubuntu: sudo apt install libheif-examples libheif-plugin-libde265), which is not installed.")?;
+    let mut command = std::process::Command::new(heif);
+    command.arg(path).arg(&output);
+    let single = books::convert(command, &output, Duration::from_secs(60));
+    // Several pictures in one file are written as "name-1.png", "name-2.png"...
+    let numbered = |n: usize| output.with_file_name(format!("{}-{n}.png", output.file_stem().unwrap_or_default().to_string_lossy()));
+    let first = std::fs::read(numbered(1)).ok();
+    for n in 1.. {
+        if std::fs::remove_file(numbered(n)).is_err() { break; }
+    }
+    single.ok().or(first).ok_or_else(|| failed.to_string())
+}
+
+/// What the numbers in a TIFF file mean (its PhotometricInterpretation, if it
+/// has one), and a copy of the file that says 0 is black and more is lighter.
+/// The decoder insists on that field, and refuses palettes.
+fn as_gray_tiff(data: &[u8]) -> Option<(Option<u16>, Vec<u8>)> {
+    const PHOTOMETRIC: u16 = 262;
+    let little = match data.get(..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let short = |b: &[u8]| { let b = [b[0], b[1]]; if little { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) } };
+    let long = |b: &[u8]| { let b = [b[0], b[1], b[2], b[3]]; if little { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) } };
+    let put_short = |n: u16| if little { n.to_le_bytes() } else { n.to_be_bytes() };
+    let put_long = |n: u32| if little { n.to_le_bytes() } else { n.to_be_bytes() };
+
+    let start = long(data.get(4..8)?) as usize;
+    let count = short(data.get(start..start.checked_add(2)?)?);
+    let entries = data.get(start + 2..start + 2 + count as usize * 12)?;
+    let before = entries.chunks_exact(12).take_while(|e| short(e) < PHOTOMETRIC).count() * 12;
+    let old = entries.get(before..before + 12).filter(|e| short(e) == PHOTOMETRIC).map(|e| short(&e[8..]));
+    let after = if old.is_some() { before + 12 } else { before };
+
+    // The list of fields is written again at the end.
+    let mut out = data.to_vec();
+    if out.len() % 2 == 1 { out.push(0); }
+    let list = u32::try_from(out.len()).ok()?;
+    out.extend(put_short(count.checked_add(u16::from(old.is_none()))?));
+    out.extend(&entries[..before]);
+    out.extend([put_short(PHOTOMETRIC), put_short(3)].concat()); // a short number
+    out.extend(put_long(1));
+    out.extend([put_short(1), [0, 0]].concat());
+    out.extend(&entries[after..]);
+    out.extend([0; 4]); // only the first picture is shown
+    out[4..8].copy_from_slice(&put_long(list));
+    Some((old, out))
+}
+
+/// TIFF images that the `image` crate does not take: with a palette,
+/// transparent gray, the colors of JPEG, or with 32 or 64 bits or floating point numbers per color, as scientific programs
+/// write them. These have no fixed white: numbers that are not from 0 to 1
+/// are spread from black to white.
+fn other_tiff(mut data: Vec<u8>) -> Result<DynamicImage, String> {
+    use tiff::{decoder::{Decoder, DecodingResult as R}, ColorType, TiffError};
+    let failed = |e: TiffError| match e {
+        TiffError::UnsupportedError(_) | TiffError::LimitsExceeded => UNSUPPORTED.to_string(),
+        _ => DAMAGED.to_string(),
+    };
+    const PALETTE: Option<u16> = Some(3);
+    let mut meaning = None;
+    if let Some((found, gray)) = as_gray_tiff(&data) {
+        meaning = found;
+        if matches!(found, None | PALETTE) { data = gray; }
+    }
+    let mut decoder = Decoder::new(Cursor::new(data)).map_err(failed)?;
+    let (w, h) = decoder.dimensions().map_err(failed)?;
+    check_size(w, h)?;
+    let color = decoder.colortype().map_err(failed)?;
+    if meaning == PALETTE {
+        let ColorType::Gray(bits @ (1 | 2 | 4 | 8)) = color else { return Err(UNSUPPORTED.into()) };
+        // All reds, then all greens, then all blues.
+        let palette = decoder.get_tag_u16_vec(tiff::tags::Tag::ColorMap).map_err(failed)?;
+        let (bits, colors) = (bits as usize, palette.len() / 3);
+        let R::U8(data) = decoder.read_image().map_err(failed)? else { return Err(UNSUPPORTED.into()) };
+        let row = (w as usize * bits).div_ceil(8);
+        if data.len() < row * h as usize { return Err(DAMAGED.into()); }
+        // Some programs write colors from 0 to 255 instead of 65535.
+        let shift = if palette.iter().all(|c| *c < 256) { 0 } else { 8 };
+        return Ok(DynamicImage::ImageRgba8(RgbaImage::from_fn(w, h, |x, y| {
+            let bit = x as usize * bits;
+            let byte = data[y as usize * row + bit / 8] as usize;
+            let index = byte >> (8 - bits - bit % 8) & ((1 << bits) - 1);
+            let part = |n: usize| if index < colors { (palette[n * colors + index] >> shift) as u8 } else { 0 };
+            image::Rgba([part(0), part(1), part(2), 255])
+        })));
+    }
+    let channels = match color {
+        ColorType::Gray(_) => 1,
+        ColorType::GrayA(_) | ColorType::Multiband { num_samples: 2, .. } => 2,
+        ColorType::RGB(_) | ColorType::YCbCr(8) => 3,
+        ColorType::RGBA(_) => 4,
+        _ => return Err(UNSUPPORTED.into()),
+    };
+    // The decoder mixes up the two channels of transparent gray JPEG data.
+    const JPEG: u32 = 7;
+    if channels == 2 && decoder.get_tag_u32(tiff::tags::Tag::Compression).is_ok_and(|c| c == JPEG) {
+        return Err(UNSUPPORTED.into());
+    }
+    let whole = |v: Vec<f64>, max: f64| (v, Some(max));
+    let (values, max): (Vec<f64>, Option<f64>) = match decoder.read_image().map_err(failed)? {
+        R::U8(v) => whole(v.into_iter().map(f64::from).collect(), u8::MAX as f64),
+        R::U16(v) => whole(v.into_iter().map(f64::from).collect(), u16::MAX as f64),
+        R::U32(v) => whole(v.into_iter().map(f64::from).collect(), u32::MAX as f64),
+        R::U64(v) => whole(v.into_iter().map(|n| n as f64).collect(), u64::MAX as f64),
+        R::F16(v) => (v.into_iter().map(f64::from).collect(), None),
+        R::F32(v) => (v.into_iter().map(f64::from).collect(), None),
+        R::F64(v) => (v, None),
+        R::I8(v) => (v.into_iter().map(f64::from).collect(), None),
+        R::I16(v) => (v.into_iter().map(f64::from).collect(), None),
+        R::I32(v) => (v.into_iter().map(f64::from).collect(), None),
+        R::I64(v) => (v.into_iter().map(|n| n as f64).collect(), None),
+    };
+    if values.len() < w as usize * h as usize * channels { return Err(DAMAGED.into()); }
+    let (low, high) = match max {
+        Some(max) => (0.0, max),
+        None => {
+            let finite = || values.iter().copied().filter(|v| v.is_finite());
+            let (low, high) = (finite().fold(f64::INFINITY, f64::min), finite().fold(f64::NEG_INFINITY, f64::max));
+            if low >= 0.0 && high <= 1.0 { (0.0, 1.0) } else { (low, high) }
+        }
+    };
+    let byte = |v: f64| if high > low { ((v - low) / (high - low) * 255.0).round() as u8 } else { 0 };
+    let ycbcr = |p: &[f64]| {
+        let (y, cb, cr) = (p[0], p[1] - 128.0, p[2] - 128.0);
+        [y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb].map(|v| v.round().clamp(0.0, 255.0) as u8)
+    };
+    let pixels = values.chunks_exact(channels).flat_map(|p| match channels {
+        3 if matches!(color, ColorType::YCbCr(_)) => {
+            let [r, g, b] = ycbcr(p);
+            [r, g, b, 255]
+        }
+        1 | 2 => [byte(p[0]), byte(p[0]), byte(p[0]), p.get(1).map_or(255, |a| byte(*a))],
+        _ => [byte(p[0]), byte(p[1]), byte(p[2]), p.get(3).map_or(255, |a| byte(*a))],
+    });
+    let pixels = pixels.take(w as usize * h as usize * 4).collect();
+    RgbaImage::from_raw(w, h, pixels).map(DynamicImage::ImageRgba8).ok_or_else(|| DAMAGED.into())
 }
 
 /// The finished picture that Photoshop stores next to the layers.
@@ -272,6 +417,33 @@ mod tests {
         let picture = load(&tiff, "tiff").unwrap();
         assert_eq!((picture.mime.as_str(), picture.size), ("image/png", Some((3, 2))));
         assert_eq!(image::load_from_memory(&picture.bytes).unwrap().to_rgb8().get_pixel(0, 0).0, [255, 0, 0]);
+        // Floating point numbers, from -10 to 10.
+        let deep = dir.path().join("deep.tif");
+        let mut encoder = tiff::encoder::TiffEncoder::new(std::fs::File::create(&deep).unwrap()).unwrap();
+        encoder.write_image::<tiff::encoder::colortype::Gray32Float>(3, 1, &[-10.0, 0.0, 10.0]).unwrap();
+        let shown = image::load_from_memory(&load(&deep, "tif").unwrap().bytes).unwrap().to_luma8();
+        assert_eq!(shown.into_raw(), [0, 128, 255]);
+        // Two colors, one bit per pixel: 101.
+        let mut file = b"II*\0\x08\0\0\0\x09\0".to_vec();
+        for (tag, kind, count, value) in [(256u16, 3u16, 1u32, 3u32), (257, 3, 1, 1), (258, 3, 1, 1), (259, 3, 1, 1), (262, 3, 1, 3), (273, 4, 1, 134), (277, 3, 1, 1), (279, 4, 1, 1), (320, 3, 6, 122)] {
+            file.extend([tag.to_le_bytes(), kind.to_le_bytes()].concat());
+            file.extend([count.to_le_bytes(), value.to_le_bytes()].concat());
+        }
+        file.extend([0; 4]);
+        for color in [0u16, 0xFFFF, 0, 0x8000, 0xFFFF, 0] { file.extend(color.to_le_bytes()); }
+        file.push(0b1010_0000);
+        let palette = dir.path().join("palette.tif");
+        std::fs::write(&palette, file).unwrap();
+        let shown = image::load_from_memory(&load(&palette, "tif").unwrap().bytes).unwrap().to_rgb8();
+        assert_eq!(shown.into_raw(), [255, 128, 0, 0, 0, 255, 255, 128, 0]);
+        // The gray one without PhotometricInterpretation: it becomes an unknown field.
+        let mut file = std::fs::read(&deep).unwrap();
+        assert_eq!(as_gray_tiff(&file).unwrap().0, Some(1));
+        let at = file.windows(4).position(|w| w == [6, 1, 3, 0]).unwrap();
+        file[at..at + 2].copy_from_slice(&[7, 1]);
+        std::fs::write(&deep, file).unwrap();
+        let shown = image::load_from_memory(&load(&deep, "tif").unwrap().bytes).unwrap().to_luma8();
+        assert_eq!(shown.into_raw(), [0, 128, 255]);
         let mut png = Cursor::new(Vec::new());
         image::RgbImage::new(20, 20).write_to(&mut png, ImageFormat::Png).unwrap();
         let png = png.into_inner();

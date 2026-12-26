@@ -1512,6 +1512,9 @@ function syncImageMode() {
       const note = document.createElement('div');
       note.className = 'viewer-note picture-failed';
       note.innerHTML = '<p>This image is damaged or incomplete, so it cannot be shown.</p>';
+      if (/\.avif$/i.test(currentFile) && docSize >= 100 && /Linux/.test(navigator.userAgent)) {
+        note.firstChild.textContent = 'This AVIF image is damaged, or your system cannot show AVIF without heif-dec (on Ubuntu: sudo apt install libheif-examples).';
+      }
       contentBox.replaceChildren(note);
       syncImageMode();
     }, { once: true });
