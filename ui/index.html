@@ -5,7 +5,6 @@
 <title>toMarkdown Viewer</title>
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <script src="vendor/katex/katex.min.js"></script>
-<script src="vendor/mermaid.min.js"></script>
 <style>
   :root {
     color-scheme: light;
@@ -534,7 +533,43 @@
   .trans-title a:hover { color: var(--accent); }
   mark { background: var(--mark-bg); color: inherit; border-radius: 2px; padding: 0 2px; }
   .pdf-embed { width: 100%; height: 70vh; border: 1px solid var(--border); border-radius: 6px; }
-  pre.mermaid { background: none; border: none; text-align: center; }
+  /* Diagrams, maps and 3D models */
+  figure.dg { position: relative; margin: 16px 0; border: 1px solid transparent; border-radius: 8px; transition: border-color .15s; }
+  figure.dg:hover, figure.dg:focus-within, figure.dg.zoomed, figure.dg.failed, figure.dg.fill { border-color: var(--border); }
+  .dg-view { min-height: 48px; padding: 12px; overflow: auto; text-align: center; box-sizing: border-box; }
+  .dg-view svg { max-width: 100%; height: auto; vertical-align: middle; }
+  .dg-view canvas { display: block; width: 100%; cursor: grab; touch-action: none; }
+  .zoomed > .dg-view { cursor: grab; text-align: left; user-select: none; }
+  .dg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12px; line-height: 1.4; }
+  .dg-bar button { border: none; background: none; color: var(--fg); padding: 3px 7px; border-radius: 5px; cursor: pointer; font: inherit; }
+  .dg-bar button:hover { background: var(--hover); }
+  .dg-bar button.on { background: var(--active); }
+  figure.dg:not(.fill) > .dg-bar { position: absolute; top: 4px; right: 4px; z-index: 3; padding: 2px 4px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 7px; opacity: 0; pointer-events: none; transition: opacity .15s; }
+  figure.dg:hover > .dg-bar, figure.dg:focus-within > .dg-bar { opacity: 1 !important; pointer-events: auto !important; }
+  .dg-live figure.dg > .dg-bar { display: none; }
+  .dg-kind { color: var(--muted); padding: 0 6px; }
+  .dg-percent { min-width: 40px; text-align: center; color: var(--muted); }
+  .dg-place { color: var(--muted); padding: 0 4px; }
+  .dg-note { color: var(--muted); font-size: 12px; padding: 8px 12px; }
+  .failed > .dg-note { margin: 8px; border-left: 3px solid var(--danger); background: var(--code-bg); border-radius: 4px; padding-top: 10px; }
+  .dg-note strong { display: block; color: var(--fg); margin-bottom: 2px; }
+  .dg-note span { white-space: pre-wrap; font-family: ui-monospace, Menlo, monospace; }
+  .failed:not(.old) > .dg-view { display: none; }
+  .old > .dg-view { opacity: .45; }
+  figure.dg > .dg-code, #content figure.dg > .dg-code { margin: 0 8px 8px; text-align: left; white-space: pre-wrap; }
+  .dg-live { margin-top: 6px; border: 1px dashed var(--border); border-radius: 8px; max-height: 60vh; overflow: auto; }
+  .dg-live figure.dg { margin: 0; }
+  #content.diagram-file { max-width: none; padding: 0; height: 100%; }
+  figure.dg.fill { margin: 0; height: 100%; display: flex; flex-direction: column; border-width: 0; border-radius: 0; }
+  .fill > .dg-bar { padding: 5px 10px; border-bottom: 1px solid var(--border); }
+  .fill > .dg-view, .dg-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; padding: 0; cursor: grab; user-select: none; touch-action: none; }
+  .fill > .dg-code { max-height: 40%; overflow: auto; }
+  #dg-full { position: fixed; inset: 0; z-index: 280; display: flex; flex-direction: column; background: var(--bg); }
+  #dg-full .dg-bar { padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  #dg-full .dg-bar button:last-child { margin-left: auto; }
+  .dg-stage canvas { display: block; width: 100%; }
+  #edit-preview .dg-code { border: 1px solid var(--border); }
   .math-block { text-align: center; margin: 12px 0; }
   audio, video { max-width: 100%; }
   body.no-sidebar #sidebar { display: none; }
@@ -733,7 +768,7 @@
   .binary-actions button:hover { background: var(--hover); }
   .binary-actions button.active { border-color: var(--accent); color: var(--accent); }
   /* Code has no Markdown preview and no note actions. */
-  #editor-wrap.code #edit-preview, #editor-wrap.code .md-only { display: none; }
+  #editor-wrap.code:not(.diagram) #edit-preview, #editor-wrap.code .md-only { display: none; }
   #editor-wrap.code #editor, #editor-wrap.code #editor-backdrop { tab-size: 4; }
   #ctx-menu { position: fixed; z-index: 80; display: none; min-width: 180px; background: var(--bg);
               border: 1px solid var(--border); border-radius: 8px; padding: 4px;
@@ -912,7 +947,8 @@
   .deleted-file-item .file-size { color: var(--muted); font-size: 11px; }
   .deleted-file-item .delete-time { color: var(--muted); font-size: 11px; }
   @media print {
-    #sidebar, #sidebar-grip, #sidebar-toggle, #doc-bar, #html-tabs, #conflict-bar, #statusbar, #error, #tabbar, #tabs-menu, #zen-controls, #read-progress, #toast-stack { display: none !important; }
+    #sidebar, #sidebar-grip, #sidebar-toggle, #doc-bar, #html-tabs, #conflict-bar, #statusbar, #error, #tabbar, #tabs-menu, #zen-controls, #read-progress, #toast-stack, .dg-bar, .dg-code, #dg-full { display: none !important; }
+    figure.dg { border-color: transparent !important; break-inside: avoid; }
     #main, #scroll, #rich-wrap { overflow: visible !important; }
     .rtf-page { border: 0; box-shadow: none; margin: 0; padding: 0; max-width: none; }
     body { height: auto; overflow: visible; }
@@ -1330,19 +1366,18 @@
   </div>
 <script src="js/text-tools.js"></script>
 <script src="js/documents.js"></script>
+<script src="js/diagrams.js"></script>
 <script>
 const invoke = window.__TAURI__.core.invoke;
 const listen = window.__TAURI__.event.listen;
 
-// ---- Post-render: vendored KaTeX math + Mermaid diagrams + syntax CSS ----
-let mermaidSeq = 0;
+// ---- Post-render: vendored KaTeX math + diagrams + syntax CSS ----
 const DARK_THEMES = new Set(['dark', 'darkblue', 'darkgreen', 'darkrose', 'darkgold', 'darksilver', 'blacksilver']);
 function effectiveDark() {
   const t = document.documentElement.dataset.theme;
   return DARK_THEMES.has(t) || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
 }
 async function postRender(container) {
-  if (window.mermaid) mermaid.initialize({ startOnLoad: false, theme: effectiveDark() ? 'dark' : 'neutral' });
   if (window.katex) {
     for (const el of container.querySelectorAll('[data-tex]')) {
       try {
@@ -1354,15 +1389,11 @@ async function postRender(container) {
       delete el.dataset.tex;
     }
   }
-  if (window.mermaid) {
-    const nodes = [...container.querySelectorAll('pre.mermaid:not([data-processed])')];
-    for (const n of nodes) n.id = 'mmd-' + (mermaidSeq++);
-    if (nodes.length) { try { await mermaid.run({ nodes }); } catch {} }
-  }
+  renderDiagrams(container);
   container.querySelectorAll('img').forEach(img => {
     // The in-pane image viewer handles its own click (it must distinguish a
     // click from a pan drag), so don't bind the naive opener on it.
-    if (img.classList.contains('image-viewer-img')) return;
+    if (img.classList.contains('image-viewer-img') || img.closest('.dg')) return;
     img.onclick = (e) => { e.preventDefault(); openLightbox(img.src); };
   });
   if (container === contentBox) syncImageMode();
@@ -1594,7 +1625,7 @@ function applyTheme(name) {
   document.documentElement.dataset.theme = name;
   localStorage.setItem('theme', name);
   themeSel.value = name;
-  // Mermaid bakes theme colors into rendered SVGs — re-render on change.
+  // Diagrams are drawn in the colors of the theme.
   if (changed && typeof currentFile !== 'undefined' && currentFile) openFile(currentFile, false, true);
 }
 themeSel.onchange = () => applyTheme(themeSel.value);
@@ -1645,7 +1676,7 @@ function renderRecents() {
 // ---- Table of contents (from rendered headings) ----
 function buildToc(container = contentBox) {
   const box = document.getElementById('toc-box');
-  const headings = container.querySelectorAll('h1, h2, h3, h4');
+  const headings = [...container.querySelectorAll('h1, h2, h3, h4')].filter(h => !h.closest('.dg'));
   if (!headings.length) { box.innerHTML = `<div class="empty-state">${currentFile ? 'This document has no headings or chapters.' : 'Open a document to see its contents.'}</div>`; return; }
   box.innerHTML = '';
   const ul = document.createElement('ul');
@@ -1946,6 +1977,7 @@ async function openFile(path, remember = true, preserveScroll = false) {
     docSize = r.size;
     docEditable = r.editable;
     contentBox.innerHTML = r.html;
+    contentBox.classList.toggle('diagram-file', r.kind === 'diagram');
     if (r.kind === 'hex') await showBinary(path, r);
     docIsXml = r.kind === 'code' && contentBox.querySelector('pre.code')?.textContent.slice(0, 200).trimStart().startsWith('<?xml');
     showXmlTree();
@@ -2505,17 +2537,17 @@ document.getElementById('export-html').onclick = async () => {
   try {
     const saved = await invoke('export_html', {
       title: document.title.replace(' — toMarkdown Viewer', ''),
-      bodyHtml: contentBox.innerHTML,
+      bodyHtml: await exportedBody(contentBox),
       css: exportCss(effective) + '\n' + document.getElementById('user-css').textContent,
     });
     if (saved) toast('Exported ' + saved.split('/').pop(), 'success');
   } catch (e) { toast('Export failed: ' + friendlyError(e), 'error'); }
 };
-document.getElementById('print-pdf').onclick = () => window.print();
+document.getElementById('print-pdf').onclick = () => printPage();
 document.getElementById('copy-rich').onclick = async () => {
   try {
     await navigator.clipboard.write([new ClipboardItem({
-      'text/html': new Blob([contentBox.innerHTML], { type: 'text/html' }),
+      'text/html': new Blob([bodyWithoutTools(contentBox)], { type: 'text/html' }),
       'text/plain': new Blob([contentBox.innerText], { type: 'text/plain' }),
     })]);
     toast('Copied as rich text', 'success');
@@ -3277,6 +3309,15 @@ async function saveNow(silent = false) {
 // here in Phase 1 — keeping only one autosave mechanism avoids double-saves.)
 let saveTimer = null, previewTimer = null;
 async function refreshEditPreview() {
+  if (docKind === 'diagram') {
+    const pre = document.createElement('pre');
+    pre.className = 'diagram';
+    pre.dataset.diagram = contentBox.querySelector('[data-diagram]')?.dataset.diagram || 'mermaid';
+    pre.textContent = editor.value;
+    editPreview.replaceChildren(pre);
+    postRender(editPreview);
+    return;
+  }
   if (docKind !== 'markdown') { editPreview.innerHTML = ''; return; }
   const file = currentFile;
   const html = await invoke('render_markdown', { md: editor.value, vaultRoot: currentFolder, filePath: file });
@@ -3777,7 +3818,8 @@ const COMMANDS = [
   { label: 'Export HTML', run: () => document.getElementById('export-html').click() },
   { label: 'Export DOCX (Word)…', run: () => exportAs('docx') },
   { label: 'Export RTF…', run: () => exportAs('rtf') },
-  { label: 'Print / Save as PDF', run: () => window.print() },
+  { label: 'Print / Save as PDF', run: () => printPage() },
+  ...DIAGRAM_TEMPLATES.map(t => ({ label: 'Insert Diagram: ' + t[0], run: () => insertDiagram(t) })),
   { label: 'Copy as Rich Text', run: () => document.getElementById('copy-rich').click() },
   { label: 'AI: Summarize Document', run: () => runAi('summarize') },
   { label: 'AI: Suggest Tags', run: () => runAi('tag') },
@@ -4751,6 +4793,7 @@ function activateBlock(el) {
     autosize(ta);
     refreshBlockHighlight(ta, backdrop);
     ta.focus();
+    previewWhileEditing(el, ta);
     // Caret at the end of the content (before trailing blank lines).
     const end = ta.value.replace(/\n+$/, '').length;
     ta.setSelectionRange(end, end);
@@ -4823,6 +4866,7 @@ liveDocEl.addEventListener('click', async (e) => {
     }
     return;
   }
+  if (e.target.closest('.dg-bar, .dg-code, .dg-live')) return; // the diagram's own tools
   const block = e.target.closest('.block');
   if (block && !activeBlockEl?.contains(e.target)) activateBlock(block);
 });
@@ -5076,6 +5120,7 @@ async function applyMode(mode) {
   liveWrap.classList.toggle('show', mode === 'live');
   editorWrap.classList.toggle('show', mode === 'split');
   editorWrap.classList.toggle('code', docKind !== 'markdown');
+  editorWrap.classList.toggle('diagram', docKind === 'diagram');
   const btn = document.getElementById('edit-toggle');
   btn.textContent = mode === 'read' ? 'Edit' : mode === 'live' || (mode === 'rich' && docKind === 'html') ? 'Source' : 'Reading';
   btn.disabled = !docEditable;

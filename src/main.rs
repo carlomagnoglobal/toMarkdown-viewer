@@ -27,6 +27,7 @@ mod logging;
 mod render;
 mod rtf;
 mod state;
+mod diagrams;
 mod syntax;
 mod vault;
 mod vault_metrics;
@@ -159,6 +160,11 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
             let (source, utf8) = read_text_lossless(&p)?;
             return Ok(rendered(String::new(), &source, "csv", can_edit && utf8));
         }
+        Some("diagram") => {
+            let kind = diagrams::guess_kind(&p);
+            let (source, utf8) = if kind == "stl" { (String::new(), false) } else { read_text_lossless(&p)? };
+            return Ok(rendered(diagrams::file_placeholder(kind, &p, &source), &source, "diagram", can_edit && utf8));
+        }
         // The frontend loads these itself.
         Some("table") => return Ok(rendered(String::new(), "", "table", false)),
         Some("zip") => return Ok(rendered(String::new(), "", "zip", false)),
@@ -222,6 +228,9 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
         let _ = std::fs::File::open(p).and_then(|f| f.take(magic.len() as u64).read_to_end(&mut start));
         start == magic
     };
+    if diagrams::kind_of_file(p).is_some() {
+        return Some("diagram");
+    }
     Some(match file_types::extension_of(p).as_str() {
         "rtf" => "rtf",
         // Web archives hold a page; the frontend takes it out.
@@ -570,6 +579,29 @@ async fn export_html(
         title, css, body_html
     );
     std::fs::write(&path, doc).map_err(|e| e.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Save a picture of a diagram where the user chooses. `data`: the text of an
+/// SVG file, or a PNG file as base64.
+#[tauri::command]
+async fn save_picture(app: tauri::AppHandle, name: String, extension: String, data: String) -> Result<Option<String>, String> {
+    let bytes = match extension.as_str() {
+        "svg" => data.into_bytes(),
+        "png" => base64_decode(&data).ok_or("Invalid picture data")?,
+        _ => return Err("Unknown picture format".to_string()),
+    };
+    let Some(dest) = app
+        .dialog()
+        .file()
+        .set_file_name(format!("{name}.{extension}"))
+        .add_filter(extension.to_uppercase(), &[&extension])
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    let path = dest.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(Some(path.display().to_string()))
 }
 
@@ -2408,7 +2440,7 @@ fn main() {
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
             text_metrics, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
             file_stamp, save_document, backup_text, backup_file, read_rtf, parse_rtf, read_document,
-            comic_pages, comic_page, found_text, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
+            comic_pages, comic_page, found_text, save_picture, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
             word_graph_data, index_vault_words, delta_index_vault_words, word_graph_notes,
             commands::file_ops::duplicate_file, commands::file_ops::create_markdown_note,
             commands::preview::get_file_preview,

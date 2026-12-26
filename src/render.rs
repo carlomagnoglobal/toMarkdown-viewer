@@ -406,6 +406,34 @@ fn note_section(body: &str, heading: Option<&str>) -> String {
 /// (resolved to absolute paths, inlined later), note embeds transclude the
 /// target's rendered body. Non-embed wikilinks become `wikilink:` anchors.
 fn expand_wikilinks(md: &str, opts: &RenderOpts, depth: usize) -> String {
+    // Not in code blocks: "[[x]]" is a shape in Mermaid and a test in shells.
+    let mut out = String::with_capacity(md.len());
+    let mut text = String::new();
+    let mut fence: Option<String> = None;
+    for line in md.split_inclusive('\n') {
+        let start = line.trim_start_matches([' ', '\t', '>']);
+        let marks: String = start.chars().take_while(|c| *c == '`' || *c == '~').collect();
+        let is_fence = marks.len() >= 3 && marks.chars().all(|c| marks.starts_with(c));
+        match &fence {
+            None if is_fence && !start[marks.len()..].contains('`') => {
+                out.push_str(&expand_links_in_text(&std::mem::take(&mut text), opts, depth));
+                out.push_str(line);
+                fence = Some(marks);
+            }
+            None => text.push_str(line),
+            Some(open) => {
+                out.push_str(line);
+                if is_fence && marks.starts_with(open.as_str()) && start[marks.len()..].trim().is_empty() {
+                    fence = None;
+                }
+            }
+        }
+    }
+    out.push_str(&expand_links_in_text(&text, opts, depth));
+    out
+}
+
+fn expand_links_in_text(md: &str, opts: &RenderOpts, depth: usize) -> String {
     let mut out = md.to_string();
     for link in wikilink::parse_wikilinks(md) {
         let replacement = if link.embed {
@@ -461,6 +489,8 @@ fn embed_html(link: &wikilink::WikiLink, opts: &RenderOpts, depth: usize) -> Str
         media("video")
     } else if ext == "pdf" {
         media("pdf")
+    } else if crate::diagrams::is_diagram_name(&link.target) {
+        embed_diagram(link, opts)
     } else if depth < MAX_EMBED_DEPTH {
         transclude_note(link, opts, depth)
     } else {
@@ -471,6 +501,14 @@ fn embed_html(link: &wikilink::WikiLink, opts: &RenderOpts, depth: usize) -> Str
         Some(html) => format!("\n\n{}\n\n", html),
         None => anchor_markdown(link),
     }
+}
+
+/// A diagram file; notes may name Excalidraw drawings without their ".md".
+fn embed_diagram(link: &wikilink::WikiLink, opts: &RenderOpts) -> Option<String> {
+    let path = resolve_media(&link.target, opts).or_else(|| resolve_media(&format!("{}.md", link.target), opts))?;
+    let kind = crate::diagrams::kind_of_file(&path)?;
+    let source = if kind == "stl" { String::new() } else { std::fs::read_to_string(&path).ok()? };
+    Some(crate::diagrams::file_placeholder(kind, &path, &source))
 }
 
 fn transclude_note(link: &wikilink::WikiLink, opts: &RenderOpts, depth: usize) -> Option<String> {
@@ -486,6 +524,9 @@ fn transclude_note(link: &wikilink::WikiLink, opts: &RenderOpts, depth: usize) -
     };
     let abs = root.join(&rel);
     let content = std::fs::read_to_string(&abs).ok()?;
+    if let Some(kind) = crate::diagrams::kind_of_file(&abs) {
+        return Some(crate::diagrams::file_placeholder(kind, &abs, &content));
+    }
     let (_, body) = to_markdown_mcp::obsidian::frontmatter::split(&content);
     let section = note_section(body, link.heading.as_deref());
     let inner_opts = RenderOpts { file_dir: abs.parent(), vault_root: Some(root) };
@@ -532,10 +573,13 @@ fn md_to_html(md: &str) -> String {
             Event::Text(t) if code_lang.is_some() => code_buf.push_str(&t),
             Event::End(TagEnd::CodeBlock) => {
                 let lang = code_lang.take().unwrap_or_default();
-                let html = if lang.trim() == "mermaid" {
-                    format!("<pre class=\"mermaid\">{}</pre>", escape_html(&code_buf))
+                let lang = lang.split_whitespace().next().unwrap_or("");
+                let html = if let Some(kind) = crate::diagrams::kind_of_language(lang) {
+                    crate::diagrams::placeholder(kind, &code_buf)
+                } else if lang == "math" {
+                    format!("<div class=\"math-block\" data-tex=\"{}\"></div>", percent_encode(&escape_html(code_buf.trim())))
                 } else {
-                    highlight_code(&code_buf, lang.split_whitespace().next().unwrap_or(""))
+                    highlight_code(&code_buf, lang)
                 };
                 events.push(Event::Html(html.into()));
             }
@@ -811,9 +855,29 @@ mod tests {
     }
 
     #[test]
-    fn mermaid_fences_become_mermaid_pre_blocks() {
+    fn github_math_fences_and_subroutine_shapes_are_kept() {
+        let html = render_note("```math\n\\sqrt{3} < 50%\n```", &RenderOpts::PLAIN, 0);
+        assert!(html.contains("<div class=\"math-block\" data-tex=\"\\sqrt{3}%20&lt;%2050%25\">"), "{html}");
+        // In a vault, "[[x]]" is a link, but not inside a diagram.
+        let dir = tempfile::tempdir().unwrap();
+        let opts = RenderOpts { file_dir: None, vault_root: Some(dir.path()) };
+        let html = render_note("[[Sub]]\n\n```mermaid\ngraph TD; A[[Sub]]-->B;\n```\n\n[[Last]]", &opts, 0);
+        assert!(html.contains("A[[Sub]]--&gt;B") && html.contains("wikilink:Sub") && html.contains("wikilink:Last"), "{html}");
+    }
+
+    #[test]
+    fn diagram_files_are_embedded() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.d2"), "a -> b\n\nb -> c").unwrap();
+        let opts = RenderOpts { file_dir: Some(dir.path()), vault_root: Some(dir.path()) };
+        let html = render_note("![[a.d2]]\n\nafter", &opts, 0);
+        assert!(html.contains("data-diagram=\"d2\"") && html.contains("a -&gt; b\n\nb -&gt; c</pre>") && html.contains("<p>after"), "{html}");
+    }
+
+    #[test]
+    fn mermaid_fences_become_diagrams() {
         let html = render_note("```mermaid\ngraph TD; A-->B;\n```", &RenderOpts::PLAIN, 0);
-        assert!(html.contains("<pre class=\"mermaid\">"));
+        assert!(html.contains("<pre class=\"diagram\" data-diagram=\"mermaid\">"));
         assert!(html.contains("A--&gt;B"));
     }
 
