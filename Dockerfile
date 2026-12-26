@@ -50,6 +50,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+# Open the app at / instead of a list of files
+RUN ln -s vnc.html /usr/share/novnc/index.html
+
 # Copy the compiled binary from the builder stage
 COPY --from=builder /app/target/release/to_markdown_gui /usr/local/bin/
 
@@ -59,7 +62,7 @@ RUN chmod +x /entrypoint.sh
 
 # Expose ports:
 # 6080 = noVNC web interface (browser access)
-# 5900 = VNC server (for native VNC clients)
+# 5900 = VNC server (for native VNC clients, only with VNC_PASSWORD set)
 EXPOSE 6080 5900
 
 ENTRYPOINT ["/entrypoint.sh"]

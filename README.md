@@ -58,14 +58,19 @@ Download from the
 ### Docker
 Run toMarkdown Viewer in Docker with browser-based access (works on any OS):
 ```bash
-docker run -d -p 6080:6080 --name tomarkdown-viewer carlomagnoglobal/tomarkdown-viewer
+docker run -d -p 127.0.0.1:6080:6080 --name tomarkdown-viewer carlomagnoglobal/tomarkdown-viewer
 ```
 Then open http://localhost:6080 in your browser. The app runs headless with a virtual X display, accessible via noVNC.
 
-To use a native VNC client instead, connect to `localhost:5900`:
+`127.0.0.1` keeps it private to your computer. There is no password by default, so do not leave it out unless you set one: anyone on your network could use the app and the files in it.
+
+To set a password, or to use a native VNC client on `localhost:5900` (which needs one):
 ```bash
-docker run -d -p 5900:5900 carlomagnoglobal/tomarkdown-viewer
+docker run -d -p 127.0.0.1:6080:6080 -p 127.0.0.1:5900:5900 -e VNC_PASSWORD=secret12 --name tomarkdown-viewer carlomagnoglobal/tomarkdown-viewer
 ```
+VNC only uses the first 8 characters of the password, and does not encrypt the connection. To reach the app from another computer, use a VPN or an SSH tunnel.
+
+To work with your own notes, share their folder with `-v /path/to/vault:/vault` and open `/vault` in the app.
 
 Stop the container:
 ```bash
