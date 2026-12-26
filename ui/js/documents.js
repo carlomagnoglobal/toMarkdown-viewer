@@ -26,11 +26,11 @@ const KNOWN_TYPES = {
     + 'gradle groovy cmake makefile dockerfile jenkinsfile tf proto graphql vb vbs asm diff patch ly').split(' '),
   xml: ['xml', 'xsd', 'xsl', 'xslt', 'rss', 'atom', 'wsdl', 'plist', 'xaml', 'csproj', 'pom', 'kml', 'gpx'],
   latex: ['tex', 'cls', 'sty', 'bib', 'bst', 'ltx', 'dtx'],
-  diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'stl', 'abc', 'musicxml', 'mxl'],
+  diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'stl', 'obj', 'gltf', 'glb', 'dae', 'fbx', '3ds', '3mf', 'ply', 'gcode', 'step', 'stp', 'iges', 'igs', 'dxf', 'abc', 'musicxml', 'mxl'],
   html: ['html', 'htm', 'xhtml', 'mht', 'mhtm', 'mhtml'], rtf: ['rtf'], word: ['doc', 'docx', 'docm', 'dot', 'dotx', 'dotm', 'odt', 'ott'],
   slides: ['ppt', 'pptx', 'pptm', 'pps', 'ppsx', 'ppsm', 'pot', 'potx', 'potm', 'odp', 'otp', 'fodp', 'key'],
   pdf: ['pdf'], postscript: ['ps', 'eps'], dvi: ['dvi'], djvu: ['djvu', 'djv'], ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2', 'fbz', 'chm'],
-  comic: ['cbz', 'cbr', 'cb7', 'cbt'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'tif', 'tiff', 'jxl', 'psd', 'psb', 'heic', 'heif'],
+  comic: ['cbz', 'cbr', 'cb7', 'cbt'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'tif', 'tiff', 'jxl', 'psd', 'psb', 'heic', 'heif', 'blend'],
   font: ['ttf', 'otf', 'woff', 'woff2'],
 };
 const knownType = (ext) => Object.keys(KNOWN_TYPES).find(b => KNOWN_TYPES[b].includes(ext));

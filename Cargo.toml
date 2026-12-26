@@ -61,6 +61,7 @@ arrow = { version = "59", default-features = false } # the version of orc-rust
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
+zstd = "0.13"
 bzip2 = "0.6"
 # DjVu to PDF. A release candidate, so the version is fixed.
 djvu-rs = { version = "=1.0.0-rc.3", default-features = false, features = ["std", "pdf"] }

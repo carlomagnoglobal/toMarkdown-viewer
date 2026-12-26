@@ -3,7 +3,7 @@
 // <pre class="diagram" data-diagram="kind">source</pre>. Here each becomes a
 // figure with its own tools. The libraries load when a diagram first needs them.
 const DIAGRAMS = {
-  mermaid: 'Mermaid', plantuml: 'PlantUML', dot: 'Graphviz', d2: 'D2', excalidraw: 'Excalidraw', geojson: 'Map', topojson: 'Map', stl: '3D model', abc: 'Sheet music', musicxml: 'Sheet music',
+  mermaid: 'Mermaid', plantuml: 'PlantUML', dot: 'Graphviz', d2: 'D2', excalidraw: 'Excalidraw', geojson: 'Map', topojson: 'Map', stl: '3D model', model: '3D model', dxf: 'CAD drawing', abc: 'Sheet music', musicxml: 'Sheet music',
 };
 // As in src/diagrams.rs.
 const DIAGRAM_LANGUAGES = { mermaid: 'mermaid', mmd: 'mermaid', plantuml: 'plantuml', puml: 'plantuml', uml: 'plantuml', dot: 'dot', graphviz: 'dot', gv: 'dot', d2: 'd2', excalidraw: 'excalidraw', geojson: 'geojson', topojson: 'topojson', stl: 'stl', abc: 'abc', musicxml: 'musicxml' };
@@ -58,7 +58,6 @@ const loadExcalidraw = () => lib('excalidraw', async () => {
   window.EXCALIDRAW_ASSET_PATH = vendorUrl('excalidraw/');
   return import(vendorUrl('excalidraw/excalidraw.js'));
 });
-const loadThree = () => lib('three', () => import(vendorUrl('three/three-stl.js')));
 const loadTopojson = () => lib('topojson', () => import(vendorUrl('maps/topojson.js')));
 const loadWorld = () => lib('world', async () => {
   const [{ feature }, world] = await Promise.all([loadTopojson(), fetch(vendorUrl('maps/countries-50m.json')).then(r => r.json())]);
@@ -131,6 +130,7 @@ function fixContrast(svg) {
 
 // ---- Drawing: source → SVG text ----
 const DRAW = {
+  dxf: (source, c) => drawDxf(source, c),
   async mermaid(source, c, id, forPicture) {
     await lib('mermaid', () => loadScript('mermaid.min.js'));
     mermaid.initialize({
@@ -405,7 +405,7 @@ function renderDiagrams(container) {
     pre.replaceWith(d.figure);
     return d;
   });
-  const same = before.length === made.length && before.every((d, i) => d.kind === made[i].kind);
+  const same = before.length === made.length && before.every((d, i) => d.kind === made[i].kind && d.page === made[i].page);
   made.forEach((d, i) => { if (same && !d.ready && before[i].svg) d.show(before[i].svg, true); });
   lastFigures.set(container, made);
   // What can be seen first, then the rest in order.
@@ -424,17 +424,18 @@ function makeFigure(kind, source, file, colors, fill) {
   note.className = 'dg-note';
   note.setAttribute('role', 'status');
   note.textContent = 'Drawing…';
-  const d = { kind, source, file, colors, figure, view, zoom: 1, ready: false, svg: null };
+  const d = { kind, source, file, page: currentFile, colors, figure, view, zoom: 1, ready: false, svg: null };
   const percent = document.createElement('span');
   percent.className = 'dg-percent';
   percent.textContent = '100%';
-  const is3d = kind === 'stl';
+  const is3d = isModel(kind);
   const title = document.createElement('span');
   title.className = 'dg-kind';
   title.textContent = DIAGRAMS[kind];
   const bar = barRow([
     title, ['−', 'Zoom out', () => d.setZoom(1 / 1.25)], !is3d && percent, ['+', 'Zoom in', () => d.setZoom(1.25)], ['Fit', 'Show all of it', () => d.setZoom(0)],
     is3d && ['Wireframe', 'Show only the edges', (e) => e.target.classList.toggle('on', d.model?.toggleWire())], ['Full screen', 'Open it in full screen (double-click)', () => openDiagram(d)],
+    is3d && fill && TEXT_MODELS.includes(typeKey(file || '')) && ['Text', 'Show and edit its text', () => openAs('code')],
     !is3d && ['Code', 'Show or hide its source', (e) => { code.hidden = !code.hidden; e.target.classList.toggle('on', !code.hidden); }],
     barMenu('Copy', 'Copy the picture or its source', () => copyItems(d)), barMenu('Save', 'Save as a picture', () => saveItems(d))]);
   bar.classList.add('dg-bar');
@@ -469,7 +470,7 @@ function makeFigure(kind, source, file, colors, fill) {
     figure.classList.toggle('old', !!d.svg);
     note.hidden = false;
     note.innerHTML = '<strong></strong><span></span>';
-    note.firstChild.textContent = is3d ? 'This model cannot be shown' : `This ${['Map', 'Sheet music'].includes(DIAGRAMS[kind]) ? DIAGRAMS[kind].toLowerCase() : DIAGRAMS[kind] + ' drawing'} cannot be shown`;
+    note.firstChild.textContent = is3d ? 'This model cannot be shown' : `This ${['Map', 'Sheet music', 'CAD drawing'].includes(DIAGRAMS[kind]) ? DIAGRAMS[kind].replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()) : DIAGRAMS[kind] + ' drawing'} cannot be shown`;
     note.lastChild.textContent = diagramError(kind, e);
     if (!d.svg && !is3d && !fill) code.hidden = false;
   };
@@ -484,14 +485,15 @@ function makeFigure(kind, source, file, colors, fill) {
           d.show(svg);
         }
         d.ready = true;
-        note.hidden = true;
+        note.hidden = !(is3d ? d.cut : kind === 'dxf' && dxfIsCut(source));
+        if (!note.hidden) note.textContent = 'This file is incomplete. Part of it may be missing here.';
         figure.classList.remove('failed');
       } catch (e) { d.fail(e); }
     })();
   };
   // Drawn before (such as when another paragraph was edited): show it at once.
   const known = !is3d && drawn.get(drawKey(kind, source, colors, false));
-  if (known) { d.show(known); d.ready = true; note.hidden = true; d.done = Promise.resolve(); }
+  if (known && !(kind === 'dxf' && dxfIsCut(source))) { d.show(known); d.ready = true; note.hidden = true; d.done = Promise.resolve(); }
 
   // Drag to move, Ctrl+wheel to zoom; the plain wheel scrolls the page.
   let from = null, moved = false;
@@ -565,7 +567,7 @@ function openDiagram(d) {
   box.setAttribute('aria-label', 'Diagram in full screen');
   view.className = 'dg-stage';
   // The other diagrams of the same document.
-  const all = [...(d.figure.closest('#content, #live-doc, #edit-preview') || d.figure).querySelectorAll('figure.dg')].map(f => figures.get(f)).filter(o => o && (o.svg || o.kind === 'stl'));
+  const all = [...(d.figure.closest('#content, #live-doc, #edit-preview') || d.figure).querySelectorAll('figure.dg')].map(f => figures.get(f)).filter(o => o && (o.svg || isModel(o.kind)));
   const percent = document.createElement('span'), place = document.createElement('span'), title = document.createElement('span');
   percent.className = 'dg-percent';
   place.className = 'dg-place';
@@ -578,8 +580,8 @@ function openDiagram(d) {
     title.textContent = DIAGRAMS[next.kind];
     const n = all.indexOf(next);
     place.textContent = all.length > 1 ? `${n + 1} of ${all.length}` : '';
-    percent.hidden = next.kind === 'stl';
-    if (next.kind === 'stl') {
+    percent.hidden = isModel(next.kind);
+    if (isModel(next.kind)) {
       const model = await modelOf(next).then(g => showModel(view, g, next.colors, true)).catch(e => { toast(diagramError('stl', e), 'error'); return null; });
       if (fullScreen !== full || !model) return;
       Object.assign(full, { zoom: model.zoom, fit: model.fit, move: () => {}, stop: model.stop });
@@ -622,36 +624,37 @@ function closeDiagram() {
 
 // ---- 3D models ----
 // One WebGL drawing surface for all of them: browsers allow only a few.
-let glRenderer = null;
-async function modelOf(d) {
-  if (d.geometry) return d.geometry;
-  const { STLLoader, Box3, Vector3 } = await loadThree();
-  const data = d.file ? await invoke('read_document', { path: d.file, convert: null }) : new TextEncoder().encode(d.source).buffer;
-  let geometry = null;
-  try { geometry = new STLLoader().parse(data instanceof ArrayBuffer ? data : new Uint8Array(data).buffer); } catch {}
-  const count = geometry?.attributes.position?.count || 0;
-  if (!count) throw new Error('It has no surfaces, or it is damaged');
-  geometry.computeVertexNormals();
-  const box = new Box3().setFromBufferAttribute(geometry.attributes.position), middle = box.getCenter(new Vector3()), size = box.getSize(new Vector3()).length();
-  if (!Number.isFinite(size) || !size) throw new Error('Its measurements are wrong');
-  geometry.translate(-middle.x, -middle.y, -middle.z);
-  geometry.scale(2 / size, 2 / size, 2 / size);
-  return d.geometry = geometry;
-}
-async function showModel(view, geometry, colors, fill) {
+let glRenderer = null; let reflections = null;
+async function showModel(view, model, colors, fill) {
   const T = await loadThree();
   try { glRenderer ||= new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch { throw new Error('This computer cannot show 3D here (WebGL is not available)'); }
   const canvas = document.createElement('canvas');
   view.replaceChildren(canvas);
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(35, 1, .01, 100), material = new T.MeshStandardMaterial({ color: colors.accent, roughness: .65, metalness: .05, side: 2 });
-  const sun = new T.DirectionalLight(0xffffff, 2.2);
-  scene.add(new T.Mesh(geometry, material), new T.HemisphereLight(0xffffff, 0x666677, 1.6), camera);
+  const sun = new T.DirectionalLight(0xffffff, 2.2), object = T.clone(model), colored = new T.MeshStandardMaterial({ vertexColors: true, roughness: .65, side: 2 });
+  // Models without colors of their own take the theme's.
+  // Each view has its own materials: one may show wires while another does not.
+  const materials = new Set([material, colored]), copies = new Map();
+  const own = (m) => { if (!copies.has(m)) { copies.set(m, m.clone()); materials.add(copies.get(m)); } return copies.get(m); };
+  object.traverse(o => {
+    if (o.userData.plain) o.material = o.geometry.attributes.color ? colored : material;
+    else if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material);
+  });
+  scene.add(object, new T.HemisphereLight(0xffffff, 0x666677, 1.6), camera);
+  // Metal is black without something to reflect.
+  if (model.userData.reflects) {
+    if (!reflections) { const maker = new T.PMREMGenerator(glRenderer); reflections = maker.fromScene(new T.RoomEnvironment(), .04).texture; maker.dispose(); }
+    scene.environment = reflections;
+    scene.environmentIntensity = .7;
+    sun.intensity = 1.2;
+    scene.children.find(o => o.isHemisphereLight).intensity = .5;
+  }
   camera.add(sun);
   sun.position.set(1, 1.5, 1);
   camera.up.set(0, 0, 1); // models stand on the XY plane
   const controls = new T.OrbitControls(camera, canvas);
   controls.enableZoom = !!fill; // elsewhere the wheel scrolls the page
-  let moves = 0;
+  let moves = 0, wire = false;
   const paint = () => {
     const ratio = Math.min(devicePixelRatio || 1, 2), w = view.clientWidth, h = fill ? view.clientHeight : Math.min(420, Math.max(220, w * .55));
     if (!w || !h) return;
@@ -673,8 +676,12 @@ async function showModel(view, geometry, colors, fill) {
   fit();
   return {
     fit, canvas, zoom: (by) => { camera.position.multiplyScalar(1 / by); controls.update(); paint(); },
-    toggleWire: () => { material.wireframe = !material.wireframe; paint(); return material.wireframe; },
-    moved: () => { const m = moves > 2; moves = 0; return m; }, stop: () => { size.disconnect(); controls.dispose(); material.dispose(); },
+    toggleWire: () => { wire = !wire; materials.forEach(m => { m.wireframe = wire; }); paint(); return wire; },
+    moved: () => { const m = moves > 2; moves = 0; return m; }, stop: () => { size.disconnect(); controls.dispose();
+      // Only the graphics card's copies; they are made again when needed.
+      object.traverse(o => o.geometry?.dispose());
+      for (const m of materials) { Object.values(m).forEach(v => v?.isTexture && v.dispose()); m.dispose(); }
+    },
   };
 }
 
@@ -691,7 +698,7 @@ function svgText(svg) {
 }
 // The picture as PNG, with the page's color behind it.
 async function pngOf(d) {
-  if (d.kind === 'stl') return new Promise(ok => (d.model?.canvas || d.view.querySelector('canvas')).toBlob(ok, 'image/png'));
+  if (isModel(d.kind)) return new Promise(ok => (d.model?.canvas || d.view.querySelector('canvas')).toBlob(ok, 'image/png'));
   const svg = await drawDiagram(d.kind, d.source, d.colors, true), w = +svg.getAttribute('width'), h = +svg.getAttribute('height'), scale = Math.min(2, 8000 / Math.max(w, h));
   const picture = new Image(), canvas = document.createElement('canvas');
   picture.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText(svg));
