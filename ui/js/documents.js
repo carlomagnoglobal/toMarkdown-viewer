@@ -13,13 +13,14 @@ const htmlTabs = document.getElementById('html-tabs');
 const BEHAVIORS = {
   auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX',
   html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'CSV table',
-  table: 'Spreadsheet or database', zip: 'ZIP archive', media: 'Video or audio', playlist: 'Playlist',
+  table: 'Spreadsheet or database', zip: 'ZIP archive', media: 'Video or audio', playlist: 'Playlist', subtitle: 'Subtitles',
   diagram: 'Diagram, map, 3D model or sheet music', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', hex: 'Binary (hex)', external: 'Default app of the system',
 };
 const KNOWN_TYPES = {
   markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv'],
   table: ['xlsx', 'xlsm', 'xlsb', 'xls', 'ods', 'parquet', 'orc', 'avro', 'sqlite', 'sqlite3', 'db', 'db3'], zip: ['zip', 'jar'],
   media: ['mp4', 'm4v', 'mov', '3gp', 'webm', 'mkv', 'avi', 'mpeg', 'mpg', 'ogv', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'wav'], playlist: ['m3u', 'm3u8', 'pls'],
+  subtitle: ['srt', 'vtt', 'ass', 'ssa', 'ttml', 'dfxp', 'itt', 'smi', 'sami', 'scc', 'sbv'],
   code: ('py js mjs cjs ts tsx jsx c h cpp cc cxx hpp cs java kt kts scala go rs swift rb php pl lua r jl dart ex exs erl hs clj lisp el '
     + 'sh bash zsh fish ps1 bat cmd sql pkb pks pls json jsonc yaml yml toml ini cfg conf env properties css scss less vue svelte '
     + 'gradle groovy cmake makefile dockerfile jenkinsfile tf proto graphql vb vbs asm diff patch ly').split(' '),
@@ -38,7 +39,7 @@ let docIsXml = false; // XML by its content
 let docBehavior = 'auto'; // how the open document was opened
 // 'text', 'xml', 'latex' or 'code' for documents shown as text.
 function textKind() {
-  if (docKind === 'csv' || docKind === 'playlist') return 'text';
+  if (['csv', 'playlist', 'subtitle'].includes(docKind)) return 'text';
   if (docKind !== 'code') return null;
   let type = docBehavior === 'auto' ? knownType(typeKey(currentFile)) : docBehavior;
   if (docIsXml && !TEXT_KINDS.includes(type)) type = 'xml'; // such as the text layer of a DjVu file
@@ -548,7 +549,7 @@ function htmlToRtf(root, head) {
 }
 
 // ---- Readers ----
-const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media', 'playlist', 'font'];
+const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media', 'playlist', 'subtitle', 'font'];
 let viewer = null; // { close, next?, prev?, bar } of the reader on screen
 function closeViewer() {
   try { viewer?.close?.(); } catch (e) { console.warn(e); }
@@ -570,12 +571,12 @@ async function openViewer(kind, path) {
   const current = () => viewer === mine;
   if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${['word', 'latexpdf', 'djvu'].includes(kind) ? 'Converting' : 'Opening'}…</div>`;
   try {
-    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, playlist: openPlaylist, font: openFont }[kind];
+    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, playlist: openPlaylist, subtitle: openSubtitles, font: openFont }[kind];
     await open(path, mine, current, kind);
     if (current()) renderDocBar();
   } catch (e) {
     // Not for formats that are text themselves, or when a program is missing.
-    const text = ['pdf', 'postscript', 'latexpdf', 'ebook', 'html', 'csv', 'playlist'].includes(kind) || /not installed/.test(e) ? ''
+    const text = ['pdf', 'postscript', 'latexpdf', 'ebook', 'html', 'csv', 'playlist', 'subtitle'].includes(kind) || /not installed/.test(e) ? ''
       : await invoke('found_text', { path }).catch(() => '');
     if (!current()) return;
     closeViewer();
@@ -784,6 +785,44 @@ async function openPlaylist(path, me, current) {
   if (!tracks.length) stage.textContent = 'This playlist is empty.';
   const total = tracks.reduce((sum, t) => sum + (t.seconds || 0), 0);
   me.note = `${tracks.length.toLocaleString()} ${tracks.length === 1 ? 'track' : 'tracks'}${total ? ', ' + playTime(total) : ''}`;
+  viewerWrap.replaceChildren(box);
+}
+
+// ---- Subtitles: the texts with their times and styles ----
+const cueTime = (ms) => { const two = (n) => String(Math.floor(n)).padStart(2, '0'); return `${Math.floor(ms / 3600000)}:${two(ms / 60000 % 60)}:${two(ms / 1000 % 60)}.${String(ms % 1000).padStart(3, '0')}`; };
+async function openSubtitles(path, me, current) {
+  const { title, cues, note } = await invoke('read_subtitles', { path });
+  if (!current()) return;
+  const box = document.createElement('div');
+  box.className = 'subtitle-view';
+  box.tabIndex = 0;
+  if (title) box.append(Object.assign(document.createElement('h2'), { textContent: title }));
+  if (note) box.append(Object.assign(document.createElement('p'), { textContent: note }));
+  const list = document.createElement('ol');
+  for (const cue of cues) {
+    const row = document.createElement('li'), time = document.createElement('time'), text = document.createElement('div');
+    time.textContent = cueTime(cue.start) + (cue.end === null ? '' : ' → ' + cueTime(cue.end));
+    if (cue.label) text.append(Object.assign(document.createElement('small'), { textContent: cue.label }));
+    for (const run of cue.runs) {
+      const part = document.createElement('span');
+      part.textContent = run.text;
+      if (run.bold) part.style.fontWeight = 'bold';
+      if (run.italic) part.style.fontStyle = 'italic';
+      if (run.underline) part.style.textDecoration = 'underline';
+      // White is how subtitles usually are; other colors need a background they can be read on.
+      if (run.color && run.color !== '#ffffff') {
+        const [r, g, b] = [1, 3, 5].map(i => parseInt(run.color.slice(i, i + 2), 16));
+        part.className = r * 0.3 + g * 0.59 + b * 0.11 < 90 ? 'on-light' : 'on-dark';
+        part.style.color = run.color;
+      }
+      text.append(part);
+    }
+    row.append(time, text);
+    list.append(row);
+  }
+  if (cues.length) box.append(list);
+  const end = cues.reduce((last, c) => Math.max(last, c.end ?? c.start), 0);
+  me.note = `${cues.length.toLocaleString()} ${cues.length === 1 ? 'subtitle' : 'subtitles'}${end ? ', until ' + playTime(end / 1000) : ''}`;
   viewerWrap.replaceChildren(box);
 }
 
@@ -1416,7 +1455,7 @@ const BARS = {
     ['Find', 'Find text', findInDocument], ['Duplicate', 'Duplicate this file', () => duplicateFile()], DEFAULT_APP]],
   viewer: () => {
     const v = viewer || {};
-    if (['csv', 'playlist'].includes(docKind) && docEditable) v.edit = () => setViewMode('split');
+    if (['csv', 'playlist', 'subtitle'].includes(docKind) && docEditable) v.edit = () => setViewMode('split');
     const items = v.edit ? [['Edit', `Edit the text (${MOD}+E)`, v.edit], '|'] : docKind === 'latexpdf' ? [['Back to source', 'Show the LaTeX source', () => openFile(currentFile, false)], '|'] : [];
     if (v.go) {
       const input = document.createElement('input');
