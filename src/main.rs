@@ -114,7 +114,7 @@ struct Rendered {
     read_minutes: usize,
     /// "markdown", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
     /// "comic", "playlist", "subtitle", "pdf", "postscript", "dvi", "djvu", "djvutext", "latexpdf", "word", "slides", "table",
-    /// "csv", "zip", "font", "science" or "media".
+    /// "csv", "zip", "font", "science", "mail", "calendar", "contacts" or "media".
     kind: &'static str,
     /// Whether the source can be edited and saved without losing data.
     editable: bool,
@@ -182,6 +182,14 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         Some("playlist") => {
             let (source, utf8) = read_text_lossless(&p)?;
             return Ok(rendered(String::new(), &source, "playlist", can_edit && utf8));
+        }
+        Some(kind @ ("mail" | "calendar" | "contacts")) => {
+            // Mailboxes can be very large, and Outlook's messages are no text.
+            let bytes = if ["mbox", "mbx"].contains(&&*file_types::extension_of(&p)) || size > 4 << 20 { Vec::new() } else { std::fs::read(&p).map_err(|e| e.to_string())? };
+            let is_text = !bytes.is_empty() && !bytes.contains(&0);
+            let (source, utf8) = if is_text { subtitles::decode(&bytes) } else { Default::default() };
+            let kind = match kind { "mail" => "mail", "calendar" => "calendar", _ => "contacts" };
+            return Ok(rendered(String::new(), &source, kind, can_edit && utf8));
         }
         Some("subtitle") => {
             let (source, utf8) = subtitles::decode(&std::fs::read(&p).map_err(|e| e.to_string())?);
@@ -262,6 +270,17 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
     }
 }
 
+/// Whether a file begins with the headers of an e-mail.
+fn is_message_text(path: &Path) -> bool {
+    use std::io::Read;
+    let mut start = Vec::new();
+    let _ = std::fs::File::open(path).and_then(|f| f.take(4096).read_to_end(&mut start));
+    let start = String::from_utf8_lossy(&start);
+    let is_header = |l: &str| l.split_once(':').is_some_and(|(name, _)| !name.is_empty() && name.bytes().all(|b| b.is_ascii_graphic()));
+    let known = |l: &str| ["from:", "subject:", "date:", "received:", "message-id:"].iter().any(|h| l.to_ascii_lowercase().starts_with(h));
+    start.lines().next().is_some_and(is_header) && start.lines().take_while(|l| !l.trim().is_empty()).filter(|l| known(l)).count() >= 2
+}
+
 /// The map in a compressed KML file (.kmz): its first .kml.
 fn zipped_kml(path: &Path) -> Result<String, String> {
     use std::io::Read;
@@ -326,6 +345,13 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
         // Also instructions for machines, and what sport watches record.
         "nc" if starts_with(b"CDF") || starts_with(b"\x89HDF") || starts_with(b"netcdf") => "science",
         "fit" if starts_with(b"SIMPLE") => "science",
+        "eml" | "emlx" | "mbox" | "oft" => "mail",
+        "mbx" if starts_with(b"From ") => "mail",
+        // Also descriptions of messages between programs.
+        "msg" if starts_with(b"\xd0\xcf\x11\xe0") || is_message_text(p) => "mail",
+        "ics" | "ical" | "ifb" | "vcs" => "calendar",
+        "vcf" if !starts_with(b"##fileformat=VCF") => "contacts", // also gene variants
+        "vcard" => "contacts",
         "epub" | "kepub" | "azw" | "azw3" | "azw4" | "kfx" | "mobi" | "prc" | "fb2" | "fbz" | "chm" => "ebook",
         "cbz" | "cbr" | "cb7" | "cbt" => "comic",
         "pdf" => "pdf",
@@ -709,6 +735,22 @@ async fn save_picture(app: tauri::AppHandle, name: String, extension: String, da
     else {
         return Ok(None);
     };
+    let path = dest.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Show an attachment of a message. `data`: base64.
+#[tauri::command]
+async fn attachment_view(name: String, data: String) -> Result<PathBuf, String> {
+    blocking(move || tables::attachment_view(&name, &base64_decode(&data).ok_or("Invalid data")?)).await
+}
+
+/// Save an attachment of a message where the user chooses. `data`: base64.
+#[tauri::command]
+async fn save_attachment(app: tauri::AppHandle, name: String, data: String) -> Result<Option<String>, String> {
+    let bytes = base64_decode(&data).ok_or("Invalid data")?;
+    let Some(dest) = app.dialog().file().set_file_name(tables::safe_name(&name)).blocking_save_file() else { return Ok(None) };
     let path = dest.into_path().map_err(|e| e.to_string())?;
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(Some(path.display().to_string()))
@@ -2653,7 +2695,7 @@ fn main() {
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
             text_metrics, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
             file_stamp, save_document, backup_text, backup_file, read_rtf, parse_rtf, read_document,
-            comic_pages, comic_page, is_cut_off, slides_rest, found_text, media_check, playlist_tracks, read_subtitles, font_info, save_picture, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
+            comic_pages, comic_page, is_cut_off, slides_rest, found_text, media_check, playlist_tracks, read_subtitles, font_info, save_picture, attachment_view, save_attachment, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
             word_graph_data, index_vault_words, delta_index_vault_words, word_graph_notes,
             commands::file_ops::duplicate_file, commands::file_ops::create_markdown_note,
             commands::preview::get_file_preview,
@@ -2883,7 +2925,7 @@ mod tests {
             let r = open_file(p.display().to_string(), None, open_as.map(String::from));
             tauri::async_runtime::block_on(r).unwrap()
         };
-        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.chm", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ppt", "slides"), ("a.PPTX", "slides"), ("a.ppsx", "slides"), ("a.odp", "slides"), ("a.fodp", "slides"), ("a.xltx", "table"), ("a.fods", "table"), ("a.pot", "code"), ("a.key", "code"), ("a.numbers", "code"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.srt", "subtitle"), ("a.VTT", "subtitle"), ("a.ass", "subtitle"), ("a.dfxp", "subtitle"), ("a.smi", "code"), ("a.scc", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code"), ("a.h5", "science"), ("a.HDF5", "science"), ("a.fits", "science"), ("a.cdl", "science"), ("a.nc", "code"), ("a.fit", "code"), ("a.gpx", "diagram"), ("a.kml", "diagram"), ("a.gml", "code"), ("a.wkt", "code")] {
+        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.chm", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ppt", "slides"), ("a.PPTX", "slides"), ("a.ppsx", "slides"), ("a.odp", "slides"), ("a.fodp", "slides"), ("a.xltx", "table"), ("a.fods", "table"), ("a.pot", "code"), ("a.key", "code"), ("a.numbers", "code"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.srt", "subtitle"), ("a.VTT", "subtitle"), ("a.ass", "subtitle"), ("a.dfxp", "subtitle"), ("a.smi", "code"), ("a.scc", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code"), ("a.h5", "science"), ("a.HDF5", "science"), ("a.fits", "science"), ("a.cdl", "science"), ("a.nc", "code"), ("a.fit", "code"), ("a.gpx", "diagram"), ("a.kml", "diagram"), ("a.gml", "code"), ("a.wkt", "code"), ("a.eml", "mail"), ("a.MBOX", "mail"), ("a.msg", "code"), ("a.ics", "calendar"), ("a.vcf", "contacts")] {
             assert_eq!(open(name, b"x", None).kind, kind, "{name}");
         }
         let rtf = open("a.rtf", br"{\rtf1 one two\par}", None);
@@ -2893,6 +2935,12 @@ mod tests {
         assert_eq!(open("a.key", b"PK\x03\x04", None).kind, "slides");
         assert_eq!(open("a.numbers", b"PK\x03\x04", None).kind, "table");
         assert_eq!(open("a.pot", b"\xd0\xcf\x11\xe0", None).kind, "slides");
+        assert_eq!(open("a.msg", b"\xd0\xcf\x11\xe0", None).kind, "mail");
+        assert_eq!(open("a.msg", b"From: a@b.c\nSubject: x\n\nhi", None).kind, "mail");
+        assert_eq!(open("a.msg", b"string name\nint32 x # from: a\n", None).kind, "code");
+        assert_eq!(open("a.vcf", b"##fileformat=VCFv4.2\n", None).kind, "code");
+        let mail = open("a.eml", b"From: a@b.c\n\nhi", None);
+        assert_eq!((mail.kind, mail.editable), ("mail", true));
         for start in [&b"CDF\x01"[..], b"\x89HDF\r\n", b"netcdf a {}"] {
             assert_eq!(open("a.nc", start, None).kind, "science");
         }
