@@ -46,7 +46,7 @@ The tree filters out hidden and build directories and refreshes automatically wh
 
 ## Reading view
 
-Markdown renders with headings, tables, task lists, footnotes, syntax-highlighted code, Obsidian callouts, `==highlights==`, KaTeX math, Mermaid diagrams, local images/PDF/audio/video, and `![[Note]]` transclusions.
+Markdown renders with headings, tables, task lists, footnotes, syntax-highlighted code, Obsidian callouts, `==highlights==`, KaTeX math, Mermaid diagrams, sheet music (`abc` blocks), local images/PDF/audio/video, and `![[Note]]` transclusions.
 
 - **Live reload** — edit the file in any external editor; the pane re-renders on save, keeping your scroll position.
 - **Wikilinks** are clickable; hover one for an Obsidian-style page preview.

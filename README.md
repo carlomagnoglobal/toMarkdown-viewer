@@ -22,7 +22,9 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **DjVu** scans (.djvu, .djv) with selectable text, and DjVu-XML text files as pages, and **SVG** drawings with an XML source editor
 - **Diagrams, drawn without internet**: Mermaid, PlantUML (with C4), Graphviz (DOT), D2 and Excalidraw, plus GitHub's `geojson`, `topojson`, `stl` and `math` blocks. In notes and as files (.mmd, .puml, .gv, .dot, .d2, .excalidraw, .excalidraw.md, .geojson, .topojson, .stl), with zoom, full screen, a live preview while you type, templates to insert, and copying or saving as PNG or SVG
 - **Tables**: spreadsheets (.xlsx, .xlsm, .xlsb, .xls, .ods), CSV and TSV, SQLite databases, and Parquet, ORC and Avro files, with a row filter; large files open a page at a time
-- **ZIP archives** (.zip, .jar): look at the files inside or extract them; **video and audio** (.mp4, .webm, .mkv, .mov, .mp3, .wav and more), as far as the system has the codecs
+- **ZIP archives** (.zip, .jar): look at the files inside or extract them; **video and audio** (.mp4, .webm, .mkv, .mov, .avi, .mpeg, .mp3, .wav and more), as far as the system has the codecs, with a clear message when there is nothing to play
+- **Playlists** (.m3u, .m3u8, .pls): their tracks in order; the ones on your computer play in the app, and the text can be edited
+- **Sheet music** in ABC notation (.abc, and `abc` blocks in notes) and MusicXML (.musicxml, .mxl). LilyPond files (.ly) open as source
 - **Web archives** (.mht, .mhtm, .mhtml) with their pictures, read and edited like web pages
 - **Left bar tabs** for vaults, files, the contents of the open document, recent files, search, tags and tasks
 - **Vault search** like [Obsidian's](https://obsidian.md/help/plugins/search) (Ctrl+Shift+F): `OR`, `-`, "exact text", `/regex/`, `[property:value]`, and `file:`, `path:`, `tag:`, `line:`, `block:`, `section:` and `task:` operators, with sorting, search terms explained in plain words, and `query` blocks that show results inside a note

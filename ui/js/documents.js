@@ -13,19 +13,19 @@ const htmlTabs = document.getElementById('html-tabs');
 const BEHAVIORS = {
   auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX',
   html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'CSV table',
-  table: 'Spreadsheet or database', zip: 'ZIP archive', media: 'Video or audio',
-  diagram: 'Diagram, map or 3D model', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', hex: 'Binary (hex)', external: 'Default app of the system',
+  table: 'Spreadsheet or database', zip: 'ZIP archive', media: 'Video or audio', playlist: 'Playlist',
+  diagram: 'Diagram, map, 3D model or sheet music', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', hex: 'Binary (hex)', external: 'Default app of the system',
 };
 const KNOWN_TYPES = {
   markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv'],
   table: ['xlsx', 'xlsm', 'xlsb', 'xls', 'ods', 'parquet', 'orc', 'avro', 'sqlite', 'sqlite3', 'db', 'db3'], zip: ['zip', 'jar'],
-  media: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'flac', 'wav'],
+  media: ['mp4', 'm4v', 'mov', '3gp', 'webm', 'mkv', 'avi', 'mpeg', 'mpg', 'ogv', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'wav'], playlist: ['m3u', 'm3u8', 'pls'],
   code: ('py js mjs cjs ts tsx jsx c h cpp cc cxx hpp cs java kt kts scala go rs swift rb php pl lua r jl dart ex exs erl hs clj lisp el '
     + 'sh bash zsh fish ps1 bat cmd sql pkb pks pls json jsonc yaml yml toml ini cfg conf env properties css scss less vue svelte '
-    + 'gradle groovy cmake makefile dockerfile jenkinsfile tf proto graphql vb vbs asm diff patch').split(' '),
+    + 'gradle groovy cmake makefile dockerfile jenkinsfile tf proto graphql vb vbs asm diff patch ly').split(' '),
   xml: ['xml', 'xsd', 'xsl', 'xslt', 'rss', 'atom', 'wsdl', 'plist', 'xaml', 'csproj', 'pom', 'kml', 'gpx'],
   latex: ['tex', 'cls', 'sty', 'bib', 'bst', 'ltx', 'dtx'],
-  diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'stl'],
+  diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'stl', 'abc', 'musicxml', 'mxl'],
   html: ['html', 'htm', 'xhtml', 'mht', 'mhtm', 'mhtml'], rtf: ['rtf'], word: ['doc', 'docx', 'docm', 'dot', 'dotx', 'dotm', 'odt', 'ott'],
   pdf: ['pdf'], postscript: ['ps', 'eps'], dvi: ['dvi'], djvu: ['djvu', 'djv'], ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2'],
   comic: ['cbz', 'cbr', 'cb7', 'cbt'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'tif', 'tiff', 'jxl', 'psd', 'psb', 'heic', 'heif'],
@@ -38,7 +38,7 @@ let docIsXml = false; // XML by its content
 let docBehavior = 'auto'; // how the open document was opened
 // 'text', 'xml', 'latex' or 'code' for documents shown as text.
 function textKind() {
-  if (docKind === 'csv') return 'text';
+  if (docKind === 'csv' || docKind === 'playlist') return 'text';
   if (docKind !== 'code') return null;
   let type = docBehavior === 'auto' ? knownType(typeKey(currentFile)) : docBehavior;
   if (docIsXml && !TEXT_KINDS.includes(type)) type = 'xml'; // such as the text layer of a DjVu file
@@ -548,7 +548,7 @@ function htmlToRtf(root, head) {
 }
 
 // ---- Readers ----
-const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media', 'font'];
+const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media', 'playlist', 'font'];
 let viewer = null; // { close, next?, prev?, bar } of the reader on screen
 function closeViewer() {
   try { viewer?.close?.(); } catch (e) { console.warn(e); }
@@ -570,12 +570,12 @@ async function openViewer(kind, path) {
   const current = () => viewer === mine;
   if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${['word', 'latexpdf', 'djvu'].includes(kind) ? 'Converting' : 'Opening'}…</div>`;
   try {
-    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, font: openFont }[kind];
+    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, playlist: openPlaylist, font: openFont }[kind];
     await open(path, mine, current, kind);
     if (current()) renderDocBar();
   } catch (e) {
     // Not for formats that are text themselves, or when a program is missing.
-    const text = ['pdf', 'postscript', 'latexpdf', 'ebook', 'html', 'csv'].includes(kind) || /not installed/.test(e) ? ''
+    const text = ['pdf', 'postscript', 'latexpdf', 'ebook', 'html', 'csv', 'playlist'].includes(kind) || /not installed/.test(e) ? ''
       : await invoke('found_text', { path }).catch(() => '');
     if (!current()) return;
     closeViewer();
@@ -698,28 +698,92 @@ async function openZip(path, me, current) {
   };
 }
 
-const AUDIO_TYPES = ['mp3', 'm4a', 'aac', 'ogg', 'opus', 'flac', 'wav'];
-const MEDIA_TYPES = { m4a: 'audio/mp4', mp3: 'audio/mpeg', opus: 'audio/ogg', mov: 'video/quicktime', m4v: 'video/mp4', mkv: 'video/x-matroska' };
-async function openMedia(path, me, current) {
+const AUDIO_TYPES = ['mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'wav'];
+const MEDIA_TYPES = { m4a: 'audio/mp4', mp3: 'audio/mpeg', opus: 'audio/ogg', oga: 'audio/ogg', mov: 'video/quicktime', m4v: 'video/mp4', mkv: 'video/x-matroska', avi: 'video/x-msvideo', mpg: 'video/mpeg', ogv: 'video/ogg', '3gp': 'video/3gpp' };
+const playTime = (s) => { s = s < 1 ? Math.ceil(s) : Math.round(s); const two = (n) => String(n).padStart(2, '0'); return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`; };
+const NO_CODEC = 'This system has no codec for it, or it is damaged' + (/Linux/.test(navigator.userAgent) ? ' (on Ubuntu, more codecs: sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav)' : '');
+// A player that is ready to play, and how to put it away.
+async function loadPlayer(path, current) {
   const type = typeKey(path), kind = AUDIO_TYPES.includes(type) ? 'audio' : 'video';
+  const size = await invoke('media_check', { path });
   // WebKitGTK cannot stream from the app's own addresses, so files are loaded.
-  if (docSize > 1 << 30) throw new Error('It is too large to play here. Use the default app');
-  const url = URL.createObjectURL(new Blob([await invoke('read_document', { path, convert: null })], { type: MEDIA_TYPES[type] || `${kind}/${type}` }));
-  if (!current()) { URL.revokeObjectURL(url); return; }
+  if (size > 1 << 30) throw new Error('It is too large to play here. Use the default app');
+  const bytes = await invoke('read_document', { path, convert: null });
+  if (!current()) return null;
+  const url = URL.createObjectURL(new Blob([bytes], { type: MEDIA_TYPES[type] || `${kind}/${type}` }));
   const player = document.createElement(kind);
   player.controls = true;
-  me.close = () => { player.pause(); player.removeAttribute('src'); player.load(); URL.revokeObjectURL(url); };
-  await new Promise((done, fail) => {
-    player.onloadedmetadata = done;
-    player.onerror = () => fail(new Error('It is damaged, or this system has no codec for it'));
-    setTimeout(() => fail(new Error('It could not be played')), 15000);
-    player.src = url;
-  });
-  if (!current()) return;
+  const close = () => { player.onerror = null; player.pause(); player.removeAttribute('src'); player.load(); URL.revokeObjectURL(url); };
+  let timer;
+  try {
+    await new Promise((done, fail) => {
+      player.onloadedmetadata = done;
+      player.onerror = () => fail(new Error(NO_CODEC));
+      timer = setTimeout(() => fail(new Error('It could not be played')), 15000);
+      player.src = url;
+    });
+  } catch (e) { close(); throw e; } finally { clearTimeout(timer); }
+  if (!current()) { close(); return null; }
   player.onerror = null;
+  // Of some sounds the length is known a little later.
+  const about = () => [player.duration > 0 && Number.isFinite(player.duration) && playTime(player.duration), player.videoWidth && `${player.videoWidth} × ${player.videoHeight} px`].filter(Boolean).join(' · ');
+  return { player, close, about };
+}
+async function openMedia(path, me, current) {
+  const loaded = await loadPlayer(path, current);
+  if (!loaded) return;
+  me.close = loaded.close;
+  me.note = loaded.about();
+  const update = () => { if (current() && me.note !== loaded.about()) { me.note = loaded.about(); renderDocBar(); } };
+  loaded.player.ondurationchange = loaded.player.onplay = update;
+  setTimeout(update, 700); // WebKitGTK does not always tell
   const box = document.createElement('div');
   box.className = 'media-view';
-  box.append(player);
+  box.append(loaded.player);
+  viewerWrap.replaceChildren(box);
+}
+
+// ---- Playlists: their tracks in order; those on this computer play here ----
+async function openPlaylist(path, me, current) {
+  const tracks = await invoke('playlist_tracks', { path });
+  if (!current()) return;
+  const box = document.createElement('div'), stage = document.createElement('div'), list = document.createElement('ol');
+  box.className = 'playlist-view';
+  stage.className = 'playlist-player';
+  stage.setAttribute('role', 'status');
+  box.append(stage, list);
+  let playing = null, turn = 0;
+  me.close = () => { turn++; playing?.close(); playing = null; };
+  const play = async (at) => {
+    me.close();
+    const mine = turn, wanted = () => current() && mine === turn;
+    [...list.children].forEach((row, i) => row.classList.toggle('playing', i === at));
+    stage.textContent = 'Opening…';
+    try {
+      const loaded = await loadPlayer(tracks[at].path, wanted);
+      if (!loaded) return;
+      playing = loaded;
+      stage.replaceChildren(loaded.player);
+      const next = tracks.findIndex((t, i) => i > at && t.playable);
+      loaded.player.onended = () => { if (next > 0) play(next); };
+      loaded.player.play().catch(() => {});
+    } catch (e) { if (wanted()) stage.textContent = e?.message || String(e); }
+  };
+  tracks.forEach((track, i) => {
+    const row = document.createElement('li'), button = document.createElement('button'), title = document.createElement('span'), about = document.createElement('small'), time = document.createElement('time');
+    title.textContent = track.title;
+    about.textContent = track.target + (track.playable || track.url ? '' : track.path ? ' (cannot be played here)' : ' (file not found)');
+    time.textContent = track.seconds ? playTime(track.seconds) : '';
+    button.disabled = !track.playable && !track.url;
+    button.title = track.playable ? 'Play' : track.url ? 'Open in the browser' : '';
+    button.onclick = () => track.playable ? play(i) : invoke('open_url', { url: track.target }).catch(e => showError(String(e)));
+    button.append(title, about, time);
+    row.append(button);
+    list.append(row);
+  });
+  if (!tracks.length) stage.textContent = 'This playlist is empty.';
+  const total = tracks.reduce((sum, t) => sum + (t.seconds || 0), 0);
+  me.note = `${tracks.length.toLocaleString()} ${tracks.length === 1 ? 'track' : 'tracks'}${total ? ', ' + playTime(total) : ''}`;
   viewerWrap.replaceChildren(box);
 }
 
@@ -1352,7 +1416,7 @@ const BARS = {
     ['Find', 'Find text', findInDocument], ['Duplicate', 'Duplicate this file', () => duplicateFile()], DEFAULT_APP]],
   viewer: () => {
     const v = viewer || {};
-    if (docKind === 'csv' && docEditable) v.edit = () => setViewMode('split');
+    if (['csv', 'playlist'].includes(docKind) && docEditable) v.edit = () => setViewMode('split');
     const items = v.edit ? [['Edit', `Edit the text (${MOD}+E)`, v.edit], '|'] : docKind === 'latexpdf' ? [['Back to source', 'Show the LaTeX source', () => openFile(currentFile, false)], '|'] : [];
     if (v.go) {
       const input = document.createElement('input');

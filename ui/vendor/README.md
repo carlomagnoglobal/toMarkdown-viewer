@@ -11,6 +11,8 @@ Everything the app draws with is here, so it works without internet.
 | `excalidraw/` | @excalidraw/excalidraw | 0.18.1 | MIT |
 | `three/` | three.js, with STLLoader and OrbitControls | 0.188.0 | MIT |
 | `maps/` | topojson-client; world-atlas (Natural Earth) | 3.1.0; 2.0.2 | ISC; public domain data |
+| `abcjs/` | abcjs (sheet music in ABC notation) | 6.7.3 | MIT |
+| `osmd/` | OpenSheetMusicDisplay (MusicXML) | 3.0.0 | BSD-3-Clause |
 | `lz-string/` | lz-string | 1.5.0 | MIT |
 | `katex/`, `pdfjs/`, `foliate/` | KaTeX, PDF.js, foliate-js | | MIT, Apache-2.0, MIT |
 
