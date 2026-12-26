@@ -188,6 +188,26 @@
           overflow: hidden; text-overflow: ellipsis; }
   .node:hover { background: var(--hover); }
   .node.selected { background: var(--active); }
+  .node { user-select: none; -webkit-user-select: none; }
+  .node.picked { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 2px 0 var(--accent); }
+  #picked-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; margin-bottom: 6px; padding: 5px 8px; border: 1px solid var(--accent); border-radius: 6px; background: var(--bg); font-size: 12px; }
+  #picked-bar[hidden] { display: none; }
+  #picked-count { flex: 1; }
+  #picked-bar button, #move-overlay button, .toast-action { padding: 4px 10px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--fg); cursor: pointer; font-size: 12px; }
+  #picked-bar button:hover, #move-overlay button:hover, .toast-action:hover { background: var(--hover); }
+  .toast-action { margin-left: 10px; color: var(--accent); font-weight: 600; }
+  #move-overlay .dialog-box { top: 12vh; max-width: calc(100vw - 24px); }
+  #move-overlay h3 { margin: 0 0 4px; font-size: 14px; overflow-wrap: anywhere; }
+  #move-items { margin-bottom: 10px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  #move-filter { width: 100%; padding: 8px 10px; font-size: 13px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); }
+  #move-folders { height: 38vh; margin: 8px 0; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
+  .move-folder.sel { background: var(--active); }
+  .move-folder { overflow-wrap: anywhere; }
+  #move-status { min-height: 34px; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+  #move-status.bad { color: var(--danger); }
+  #move-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+  #move-overlay #move-ok { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #move-overlay button:disabled { opacity: .5; cursor: default; }
   .node.highlighted { background: color-mix(in srgb, var(--accent) 20%, transparent); border-left: 3px solid var(--accent); padding-left: 3px; }
   .node.dir { font-weight: 600; }
   .node.dir::before { content: "▸ "; color: var(--muted); }
@@ -1057,6 +1077,7 @@
     </div>
     <div id="vaults-pane" class="pane"><div id="vaults-list"></div><button id="vaults-open">Open another folder…</button></div>
     <div id="files-pane" class="pane active">
+      <div id="picked-bar" hidden><span id="picked-count" role="status"></span><button id="picked-move">Move…</button><button id="picked-clear">Clear</button></div>
       <div id="pins-box"></div>
       <div id="tree-box"></div>
     </div>
@@ -1138,6 +1159,16 @@
         <button id="prompt-cancel">Cancel</button>
         <button id="prompt-ok" class="primary">OK</button>
       </div>
+    </div>
+  </div>
+  <div id="move-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="move-title">
+    <div class="dialog-box">
+      <h3 id="move-title"></h3>
+      <div id="move-items"></div>
+      <input id="move-filter" placeholder="Find a folder, or type a new name…" aria-label="Find a folder, or type a new name" autocomplete="off" spellcheck="false">
+      <div id="move-folders" role="listbox" aria-label="Folders"></div>
+      <div id="move-status" role="status"></div>
+      <div id="move-buttons"><button id="move-cancel">Cancel</button><button id="move-ok" disabled>Move</button></div>
     </div>
   </div>
   <div id="types-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="types-title">
@@ -1412,6 +1443,7 @@
 <script src="js/documents.js"></script>
 <script src="js/diagrams.js"></script>
 <script src="js/search.js"></script>
+<script src="js/move.js"></script>
 <script>
 const invoke = window.__TAURI__.core.invoke;
 const listen = window.__TAURI__.event.listen;
@@ -1513,7 +1545,7 @@ const SHORTCUTS = [
     ['Cmd/Ctrl+=', 'Larger text'], ['Cmd/Ctrl+-', 'Smaller text'], ['Cmd/Ctrl+0', 'Reset text size']]],
   ['Files', [['Cmd/Ctrl+Shift+O', 'Open folder'], ['Cmd/Ctrl+Alt+O', 'Open file'], ['Cmd/Ctrl+N', 'New note'],
     ['Cmd/Ctrl+Alt+M', 'New text document'], ['Cmd/Ctrl+Alt+N', 'New rich text document'], ['Cmd/Ctrl+Shift+N', 'New web page'], ['Cmd/Ctrl+D', 'Daily note'],
-    ['Cmd/Ctrl+S', 'Save'], ['Cmd/Ctrl+Shift+S', 'Duplicate file'], ['Cmd/Ctrl+Shift+H', 'Export HTML'],
+    ['Cmd/Ctrl+S', 'Save'], ['Cmd/Ctrl+Shift+S', 'Duplicate file'], ['Cmd/Ctrl+Shift+M', 'Move to another folder'], ['Alt+Click / Shift+Click', 'Select several files'], ['Cmd/Ctrl+Shift+H', 'Export HTML'],
     ['Cmd/Ctrl+Shift+D', 'Export DOCX'], ['Cmd/Ctrl+Alt+F', 'Export RTF'], ['Cmd/Ctrl+P (menu)', 'Print']]],
   ['Tabs', [['Ctrl+Tab / Ctrl+PageDown', 'Next tab'], ['Ctrl+Shift+Tab / Ctrl+PageUp', 'Previous tab'],
     ['Cmd/Ctrl+1-9', 'Jump to tab N'], ['Cmd/Ctrl+Shift+A', 'Search open tabs'],
@@ -1803,6 +1835,7 @@ function showTree(nodes) {
   box.innerHTML = '<div class="section-title">Files</div>';
   renderTree(nodes, box);
   if (selected) [...box.querySelectorAll('.node')].find(n => n.title === selected)?.classList.add('selected');
+  keepPicked();
   sidebar.scrollTop = scroll;
 }
 
@@ -2312,6 +2345,7 @@ tabStrip.addEventListener('contextmenu', (e) => {
     { label: 'Search open tabs', key: `${MOD}+Shift+A`, run: () => toggleTabsMenu(true) },
     { label: 'Copy path', key: `${MOD}+Alt+C`, run: () => copyTabPath(path) },
     { label: 'Duplicate file', key: `${MOD}+Shift+S`, run: () => duplicateFile(path) },
+    { label: 'Move to folder…', key: path === currentFile ? `${MOD}+Shift+M` : '', run: () => openMove([path]) },
     { label: 'Close', key: `${MOD}+W`, run: () => closeTabs([path]) },
     { label: 'Close others', key: `${MOD}+Alt+W`, run: () => closeOtherTabs(path) },
     { label: 'Close to the right', key: `${MOD}+Alt+R`, run: () => closeTabsRight(path) },
@@ -3818,6 +3852,8 @@ const COMMANDS = [
   { label: 'Graph: Current Note', run: () => showGraph('current') },
   { label: 'Search Vault', run: openSearch },
   { label: 'Search by Meaning', run: () => { setSearchOption('semantic', true, false); openSearch(); } },
+  { label: 'Move Files or Folders…', run: () => openMove() },
+  { label: 'Undo Last Move', run: undoMove },
   { label: 'Rename Note (rewrites links)', run: () => document.getElementById('rename-btn').click() },
   { label: 'Edit Properties (frontmatter)', run: () => document.getElementById('edit-props').click() },
   { label: 'Export HTML', run: () => document.getElementById('export-html').click() },
@@ -4411,6 +4447,7 @@ document.getElementById('tree-box').addEventListener('contextmenu', (e) => {
     { label: 'New web page', run: () => newDocument('html', dirOf) },
     { label: 'New text document', run: () => newDocument('txt', dirOf) },
     { label: 'New XML document', run: () => newDocument('xml', dirOf) },
+    ...pickMenu(path),
   ];
   if (!isDir) {
     items.push({ label: 'Duplicate file', key: path === currentFile ? `${MOD}+Shift+S` : '', run: () => duplicateFile(path) });
@@ -5187,6 +5224,7 @@ const MENU_ACTIONS = {
   'new-html': () => newDocument('html'),
   'save': () => saveCurrent(),
   'duplicate': () => duplicateFile(),
+  'move': () => openMove(),
   'sidebar-wider': () => changeSidebarWidth(40),
   'sidebar-narrower': () => changeSidebarWidth(-40),
   'search': () => openSearch(),
