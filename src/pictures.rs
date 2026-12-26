@@ -152,11 +152,15 @@ fn heif_to_png(path: &Path) -> Result<Vec<u8>, String> {
     single.ok().or(first).ok_or_else(|| failed.to_string())
 }
 
-/// What the numbers in a TIFF file mean (its PhotometricInterpretation, if it
-/// has one), and a copy of the file that says 0 is black and more is lighter.
-/// The decoder insists on that field, and refuses palettes.
-fn as_gray_tiff(data: &[u8]) -> Option<(Option<u16>, Vec<u8>)> {
-    const PHOTOMETRIC: u16 = 262;
+const WIDTH: u16 = 256;
+const BITS: u16 = 258;
+const PHOTOMETRIC: u16 = 262;
+const SAMPLES: u16 = 277;
+const TILE_WIDTH: u16 = 322;
+
+/// A copy of a TIFF file with other values for some fields (which are in
+/// ascending order), and the values that those fields had, if any.
+fn with_tiff_fields(data: &[u8], fields: &[(u16, u32)]) -> Option<(Vec<Option<u32>>, Vec<u8>)> {
     let little = match data.get(..4)? {
         b"II*\0" => true,
         b"MM\0*" => false,
@@ -168,29 +172,75 @@ fn as_gray_tiff(data: &[u8]) -> Option<(Option<u16>, Vec<u8>)> {
     let put_long = |n: u32| if little { n.to_le_bytes() } else { n.to_be_bytes() };
 
     let start = long(data.get(4..8)?) as usize;
-    let count = short(data.get(start..start.checked_add(2)?)?);
-    let entries = data.get(start + 2..start + 2 + count as usize * 12)?;
-    let before = entries.chunks_exact(12).take_while(|e| short(e) < PHOTOMETRIC).count() * 12;
-    let old = entries.get(before..before + 12).filter(|e| short(e) == PHOTOMETRIC).map(|e| short(&e[8..]));
-    let after = if old.is_some() { before + 12 } else { before };
+    let count = short(data.get(start..start.checked_add(2)?)?) as usize;
+    let mut entries: Vec<[u8; 12]> = data.get(start + 2..start + 2 + count * 12)?
+        .chunks_exact(12).map(|e| e.try_into().unwrap()).collect();
+    let mut old = Vec::new();
+    for &(tag, value) in fields {
+        let mut new = [0; 12];
+        new[..2].copy_from_slice(&put_short(tag));
+        new[4..8].copy_from_slice(&put_long(1));
+        match u16::try_from(value) {
+            Ok(value) => { new[2..4].copy_from_slice(&put_short(3)); new[8..10].copy_from_slice(&put_short(value)); }
+            Err(_) => { new[2..4].copy_from_slice(&put_short(4)); new[8..].copy_from_slice(&put_long(value)); }
+        }
+        let at = entries.iter().take_while(|e| short(&e[..]) < tag).count();
+        if entries.get(at).is_some_and(|e| short(e) == tag) {
+            let e = std::mem::replace(&mut entries[at], new);
+            old.push(Some(if short(&e[2..]) == 3 { short(&e[8..]).into() } else { long(&e[8..]) }));
+        } else {
+            entries.insert(at, new);
+            old.push(None);
+        }
+    }
 
     // The list of fields is written again at the end.
     let mut out = data.to_vec();
     if out.len() % 2 == 1 { out.push(0); }
     let list = u32::try_from(out.len()).ok()?;
-    out.extend(put_short(count.checked_add(u16::from(old.is_none()))?));
-    out.extend(&entries[..before]);
-    out.extend([put_short(PHOTOMETRIC), put_short(3)].concat()); // a short number
-    out.extend(put_long(1));
-    out.extend([put_short(1), [0, 0]].concat());
-    out.extend(&entries[after..]);
+    out.extend(put_short(u16::try_from(entries.len()).ok()?));
+    out.extend(entries.concat());
     out.extend([0; 4]); // only the first picture is shown
     out[4..8].copy_from_slice(&put_long(list));
     Some((old, out))
 }
 
+/// The numbers of a TIFF file with 2, 4, 10, 12 or 14 bits for each: these are
+/// packed without gaps, highest bit first, and each row starts at a new byte.
+/// The decoder only reads whole bytes, so it is told that these are the pixels.
+fn packed_tiff(data: &[u8], (w, h): (u32, u32), channels: usize, bits: u8, tile: Option<u32>) -> Result<Vec<f64>, String> {
+    use tiff::{decoder::{Decoder, DecodingResult}, tags::Tag, TiffError};
+    let failed = |e: TiffError| match e {
+        TiffError::UnsupportedError(_) | TiffError::LimitsExceeded => UNSUPPORTED.to_string(),
+        _ => DAMAGED.to_string(),
+    };
+    let row_bits = |width: u32| u64::from(width) * channels as u64 * u64::from(bits);
+    let bytes = |width: u32| u32::try_from(row_bits(width).div_ceil(8)).map_err(|_| UNSUPPORTED.to_string());
+    let mut fields = vec![(WIDTH, bytes(w)?), (BITS, 8), (PHOTOMETRIC, 1), (SAMPLES, 1)];
+    if let Some(tile) = tile {
+        if row_bits(tile) % 8 != 0 { return Err(UNSUPPORTED.into()); }
+        fields.push((TILE_WIDTH, bytes(tile)?));
+    }
+    let (_, data) = with_tiff_fields(data, &fields).ok_or(UNSUPPORTED)?;
+    let mut decoder = Decoder::new(Cursor::new(data)).map_err(failed)?;
+    // Rows as differences, colors in separate planes, or not plain numbers.
+    for (tag, plain) in [(Tag::Predictor, 1), (Tag::PlanarConfiguration, 1), (Tag::SampleFormat, 1), (Tag::FillOrder, 1)] {
+        let value = decoder.find_tag(tag).map_err(failed)?.map(|v| v.into_u32_vec()).transpose().map_err(failed)?;
+        if value.is_some_and(|v| v.iter().any(|v| *v != plain)) { return Err(UNSUPPORTED.into()); }
+    }
+    let DecodingResult::U8(data) = decoder.read_image().map_err(failed)? else { return Err(UNSUPPORTED.into()) };
+    let row = bytes(w)? as usize;
+    if data.len() < row * h as usize { return Err(DAMAGED.into()); }
+    let bits = bits as usize;
+    Ok(data.chunks_exact(row).take(h as usize).flat_map(|row| (0..w as usize * channels).map(move |n| {
+        let at = n * bits;
+        let three = (0..3).fold(0u32, |all, i| all << 8 | u32::from(row.get(at / 8 + i).copied().unwrap_or(0)));
+        f64::from(three >> (24 - bits - at % 8) & ((1 << bits) - 1))
+    })).collect())
+}
+
 /// TIFF images that the `image` crate does not take: with a palette,
-/// transparent gray, the colors of JPEG, or with 32 or 64 bits or floating point numbers per color, as scientific programs
+/// transparent gray, the colors of JPEG, 2 to 14 bits, or with 32 or 64 bits or floating point numbers per color, as scientific programs
 /// write them. These have no fixed white: numbers that are not from 0 to 1
 /// are spread from black to white.
 fn other_tiff(mut data: Vec<u8>) -> Result<DynamicImage, String> {
@@ -199,12 +249,16 @@ fn other_tiff(mut data: Vec<u8>) -> Result<DynamicImage, String> {
         TiffError::UnsupportedError(_) | TiffError::LimitsExceeded => UNSUPPORTED.to_string(),
         _ => DAMAGED.to_string(),
     };
-    const PALETTE: Option<u16> = Some(3);
+    // What the numbers mean. The decoder insists on that field, and refuses
+    // palettes: then it is told that 0 is black and more is lighter.
+    const WHITE_IS_ZERO: Option<u32> = Some(0);
+    const PALETTE: Option<u32> = Some(3);
     let mut meaning = None;
-    if let Some((found, gray)) = as_gray_tiff(&data) {
-        meaning = found;
-        if matches!(found, None | PALETTE) { data = gray; }
+    if let Some((found, gray)) = with_tiff_fields(&data, &[(PHOTOMETRIC, 1)]) {
+        meaning = found[0];
+        if matches!(meaning, None | PALETTE) { data = gray; }
     }
+    let packed = data.clone();
     let mut decoder = Decoder::new(Cursor::new(data)).map_err(failed)?;
     let (w, h) = decoder.dimensions().map_err(failed)?;
     check_size(w, h)?;
@@ -240,7 +294,17 @@ fn other_tiff(mut data: Vec<u8>) -> Result<DynamicImage, String> {
         return Err(UNSUPPORTED.into());
     }
     let whole = |v: Vec<f64>, max: f64| (v, Some(max));
-    let (values, max): (Vec<f64>, Option<f64>) = match decoder.read_image().map_err(failed)? {
+    let bits = color.bit_depth();
+    let (values, max): (Vec<f64>, Option<f64>) = if matches!(bits, 2 | 4 | 10 | 12 | 14) && !matches!(color, ColorType::YCbCr(_)) {
+        let tile = decoder.find_tag(tiff::tags::Tag::TileWidth).map_err(failed)?.map(|v| v.into_u32()).transpose().map_err(failed)?;
+        let white = f64::from((1u32 << bits) - 1);
+        let mut values = packed_tiff(&packed, (w, h), channels, bits, tile)?;
+        // Cameras often use little of the range, which would look black.
+        let brightest = values.iter().copied().fold(0.0, f64::max);
+        let max = if channels == 1 && meaning != WHITE_IS_ZERO && brightest > 0.0 && brightest * 16.0 < white { brightest } else { white };
+        if meaning == WHITE_IS_ZERO { values.iter_mut().for_each(|v| *v = white - *v); }
+        whole(values, max)
+    } else { match decoder.read_image().map_err(failed)? {
         R::U8(v) => whole(v.into_iter().map(f64::from).collect(), u8::MAX as f64),
         R::U16(v) => whole(v.into_iter().map(f64::from).collect(), u16::MAX as f64),
         R::U32(v) => whole(v.into_iter().map(f64::from).collect(), u32::MAX as f64),
@@ -252,7 +316,7 @@ fn other_tiff(mut data: Vec<u8>) -> Result<DynamicImage, String> {
         R::I16(v) => (v.into_iter().map(f64::from).collect(), None),
         R::I32(v) => (v.into_iter().map(f64::from).collect(), None),
         R::I64(v) => (v.into_iter().map(|n| n as f64).collect(), None),
-    };
+    } };
     if values.len() < w as usize * h as usize * channels { return Err(DAMAGED.into()); }
     let (low, high) = match max {
         Some(max) => (0.0, max),
@@ -436,9 +500,24 @@ mod tests {
         std::fs::write(&palette, file).unwrap();
         let shown = image::load_from_memory(&load(&palette, "tif").unwrap().bytes).unwrap().to_rgb8();
         assert_eq!(shown.into_raw(), [255, 128, 0, 0, 0, 255, 255, 128, 0]);
+        // Three pixels of 12 bits, in both byte orders: black, middle, white.
+        for little in [true, false] {
+            let short = |n: u16| if little { n.to_le_bytes() } else { n.to_be_bytes() };
+            let long = |n: u32| if little { n.to_le_bytes() } else { n.to_be_bytes() };
+            let mut file = if little { b"II".to_vec() } else { b"MM".to_vec() };
+            file.extend([&short(42)[..], &long(8), &short(8)].concat());
+            for (tag, value) in [(256, 3), (257, 1), (258, 12), (259, 1), (262, 1), (273, 110), (277, 1), (279, 5)] {
+                file.extend([&short(tag)[..], &short(4), &long(1), &long(value)].concat());
+            }
+            file.extend([0, 0, 0, 0, 0x00, 0x08, 0x00, 0xFF, 0xF0]);
+            let packed = dir.path().join(format!("packed-{little}.tif"));
+            std::fs::write(&packed, file).unwrap();
+            let shown = image::load_from_memory(&load(&packed, "tif").unwrap().bytes).unwrap().to_luma8();
+            assert_eq!(shown.into_raw(), [0, 128, 255]);
+        }
         // The gray one without PhotometricInterpretation: it becomes an unknown field.
         let mut file = std::fs::read(&deep).unwrap();
-        assert_eq!(as_gray_tiff(&file).unwrap().0, Some(1));
+        assert_eq!(with_tiff_fields(&file, &[(PHOTOMETRIC, 1)]).unwrap().0, [Some(1)]);
         let at = file.windows(4).position(|w| w == [6, 1, 3, 0]).unwrap();
         file[at..at + 2].copy_from_slice(&[7, 1]);
         std::fs::write(&deep, file).unwrap();
