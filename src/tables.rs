@@ -98,7 +98,7 @@ pub fn read(path: &Path, page: &Page) -> Result<Table, String> {
         guarded(|| orc(path, page))
     } else if start.starts_with(b"Obj\x01") || ext == "avro" {
         guarded(|| avro(path, page))
-    } else if start.starts_with(b"PK") || start.starts_with(b"\xd0\xcf\x11\xe0") {
+    } else if start.starts_with(b"PK") || ext == "fods" || start.starts_with(b"\xd0\xcf\x11\xe0") {
         spreadsheet(path, page)
     } else {
         csv(path, page)
@@ -144,6 +144,17 @@ struct Sheet {
     cells: calamine::Range<Data>,
 }
 
+/// A file as LibreOffice converted it, with its path, size and time.
+type Converted = ((PathBuf, u64, Option<SystemTime>), Arc<[u8]>);
+
+/// The names of the sheets, and the cells of one.
+fn sheet_of<R: Read + std::io::Seek>(mut book: calamine::Sheets<R>, index: usize) -> Result<(Vec<String>, calamine::Range<Data>), String> {
+    let names = book.sheet_names().to_vec();
+    let name = names.get(index).or(names.first()).ok_or("This workbook has no sheets")?;
+    let cells = book.worksheet_range(name).map_err(|e| e.to_string())?;
+    Ok((names, cells))
+}
+
 fn spreadsheet(path: &Path, page: &Page) -> Result<Table, String> {
     // Every page needs the whole sheet read, so the last one is kept.
     static LAST: Mutex<Option<Arc<Sheet>>> = Mutex::new(None);
@@ -155,10 +166,27 @@ fn spreadsheet(path: &Path, page: &Page) -> Result<Table, String> {
         Some(sheet) => sheet,
         None => {
             *last = None;
-            let mut book = calamine::open_workbook_auto(path).map_err(|e| format!("This spreadsheet cannot be read: {e}"))?;
-            let names = book.sheet_names().to_vec();
-            let name = names.get(page.sheet).or(names.first()).ok_or("This workbook has no sheets")?;
-            let cells = book.worksheet_range(name).map_err(|e| e.to_string())?;
+            let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+            let unreadable = |e: calamine::Error| format!("This spreadsheet cannot be read: {e}");
+            let (names, cells) = if matches!(ext.as_str(), "numbers" | "fods") {
+                // Kept, so that the other sheets open at once.
+                static CONVERTED: Mutex<Option<Converted>> = Mutex::new(None);
+                let mut converted = CONVERTED.lock().unwrap_or_else(|e| e.into_inner());
+                let key = (path.to_path_buf(), size, modified);
+                let data = match converted.as_ref().filter(|(k, _)| *k == key) {
+                    Some((_, data)) => data.clone(),
+                    None => {
+                        let data: Arc<[u8]> = crate::books::office_convert(path, "xlsx")?.into();
+                        *converted = Some((key, data.clone()));
+                        data
+                    }
+                };
+                sheet_of(calamine::open_workbook_auto_from_rs(std::io::Cursor::new(data)).map_err(unreadable)?, page.sheet)?
+            } else if crate::slides::is_encrypted(path) {
+                return Err(crate::books::PROTECTED.into());
+            } else {
+                sheet_of(calamine::open_workbook_auto(path).map_err(unreadable)?, page.sheet)?
+            };
             let sheet = Arc::new(Sheet { path: path.to_path_buf(), size, modified, index: page.sheet, names, cells });
             *last = Some(sheet.clone());
             sheet
@@ -599,6 +627,20 @@ mod tests {
     }
     fn names(table: &Table) -> Vec<&str> {
         table.columns.iter().map(|c| c.name.as_str()).collect()
+    }
+
+    #[test]
+    fn flat_spreadsheets_open_when_libreoffice_is_installed() {
+        if crate::books::installed(&["soffice"]).is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.fods");
+        let sheet = |name: &str, text: &str| format!("<table:table table:name=\"{name}\"><table:table-row><table:table-cell office:value-type=\"string\"><text:p>{text}</text:p></table:table-cell></table:table-row></table:table>");
+        std::fs::write(&file, format!("<?xml version=\"1.0\"?><office:document xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" office:version=\"1.2\" office:mimetype=\"application/vnd.oasis.opendocument.spreadsheet\"><office:body><office:spreadsheet>{}{}</office:spreadsheet></office:body></office:document>", sheet("One", "first"), sheet("Two", "second"))).unwrap();
+        assert_eq!(cells(&read(&file, &page(0, 0, 9, "")).unwrap()), [["first"]]);
+        let t = read(&file, &page(1, 0, 9, "")).unwrap();
+        assert_eq!((t.sheets.len(), cells(&t)), (2, vec![vec!["second"]]));
     }
 
     #[test]

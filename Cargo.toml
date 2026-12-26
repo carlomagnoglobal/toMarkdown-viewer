@@ -51,6 +51,8 @@ zip = { version = "8", default-features = false, features = ["deflate"] }
 unrar = "0.5"
 # Same versions as in to_markdown_mcp.
 calamine = "0.40"
+# Old PowerPoint files, and encrypted Office files.
+cfb = "0.14"
 csv = "1"
 parquet = { version = "60", default-features = false, features = ["snap", "brotli", "flate2-zlib-rs", "lz4", "zstd"] }
 apache-avro = { version = "0.23", features = ["snappy", "zstandard", "bzip", "xz"] }

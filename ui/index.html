@@ -683,9 +683,13 @@
   .font-chars span { padding: 6px 0; border: 1px solid var(--border); border-radius: 4px; text-align: center; font-size: 24px; line-height: 1.3; overflow: hidden; }
   .viewer-note.with-text { padding-top: 24px; }
   .viewer-note .binary-actions { justify-content: center; }
-  #viewer-wrap.show:has(> .incomplete-warning) { display: flex; flex-direction: column; }
+  #viewer-wrap.show:has(> .incomplete-warning, > .blank-slides) { display: flex; flex-direction: column; }
   #viewer-wrap > .incomplete-warning { flex: none; padding: 7px 14px; border-bottom: 1px solid var(--danger); background: var(--bg); color: var(--danger); font-size: 13px; text-align: center; }
-  #viewer-wrap > .incomplete-warning + * { flex: 1; min-height: 0; }
+  #viewer-wrap > .blank-slides { flex: none; max-height: 45%; overflow: auto; padding-top: 14px; border-bottom: 1px solid var(--border); text-align: center; }
+  .blank-slides .found-text { text-align: left; }
+  .found-text img { max-width: 100%; }
+  #viewer-wrap > :is(.incomplete-warning, .blank-slides) + * { flex: 1; min-height: 0; }
+  #viewer-wrap > .blank-slides + .pdf-scroll { position: relative; inset: auto; }
   #viewer-wrap foliate-view { display: block; height: 100%; }
   .comic { height: 100%; overflow: auto; position: relative; background: #1b1b1b; outline: none; }
   .comic img { display: block; margin: 0 auto 8px; max-width: 100%; color: #ccc; }
