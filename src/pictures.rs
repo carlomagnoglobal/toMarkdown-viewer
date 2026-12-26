@@ -52,7 +52,7 @@ pub fn load_checked(path: &Path, ext: &str) -> Result<Arc<Picture>, String> {
 pub fn load(path: &Path, ext: &str) -> Result<Arc<Picture>, String> {
     // WebKitGTK is often built without AVIF; other systems show it themselves.
     let convert_avif = ext == "avif" && cfg!(target_os = "linux") && heif_dec().is_some();
-    if !convert_avif && !matches!(ext, "tif" | "tiff" | "jxl" | "psd" | "psb" | "heic" | "heif") {
+    if !convert_avif && !matches!(ext, "tif" | "tiff" | "jxl" | "psd" | "psb" | "heic" | "heif" | "blend") {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         let size = image::ImageReader::open(path).ok().and_then(|r| r.into_dimensions().ok());
         let mime = match ext {
@@ -89,6 +89,12 @@ fn convert(path: &Path, ext: &str) -> Result<Picture, String> {
         let bytes = heif_to_png(path)?;
         let size = image::ImageReader::with_format(Cursor::new(&bytes), ImageFormat::Png).into_dimensions().ok();
         return Ok(Picture { mime: "image/png".into(), bytes, size, damaged: false });
+    }
+    if ext == "blend" {
+        let (w, h, pixels) = crate::blend::preview(std::fs::File::open(path).map_err(|e| e.to_string())?)?;
+        let mut png = Cursor::new(Vec::new());
+        image::RgbaImage::from_raw(w, h, pixels).ok_or(DAMAGED)?.write_to(&mut png, ImageFormat::Png).map_err(|e| e.to_string())?;
+        return Ok(Picture { mime: "image/png".into(), bytes: png.into_inner(), size: Some((w, h)), damaged: false });
     }
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     let picture = match ext {

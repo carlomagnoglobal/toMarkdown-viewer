@@ -44,15 +44,25 @@ pub fn kind_of_file(path: &Path) -> Option<&'static str> {
         "musicxml" => "musicxml",
         "mxl" => return Some("musicxml"), // compressed
         "stl" => return Some("stl"), // may be binary
+        "gltf" | "glb" | "dae" | "fbx" | "3ds" | "3mf" | "gcode" | "step" | "stp" | "iges" | "igs" => return Some("model"),
+        // Also what compilers make.
+        "obj" if !head(path).contains('\0') => return Some("model"),
+        "ply" if head(path).starts_with("ply") => return Some("model"),
+        "dxf" => "dxf",
         _ => return None,
     };
     (std::fs::metadata(path).ok()?.len() <= MAX_TEXT).then_some(kind)
 }
 
+/// Models are read by the frontend: they may be large and binary.
+pub fn is_model(kind: &str) -> bool {
+    matches!(kind, "stl" | "model")
+}
+
 /// Whether an embed such as "![[plan.d2]]" names a diagram.
 pub fn is_diagram_name(name: &str) -> bool {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
-    ["mermaid", "mmd", "plantuml", "puml", "pu", "iuml", "wsd", "gv", "dot", "d2", "excalidraw", "geojson", "topojson", "stl", "abc", "musicxml"].contains(&ext.as_str())
+    ["mermaid", "mmd", "plantuml", "puml", "pu", "iuml", "wsd", "gv", "dot", "d2", "excalidraw", "geojson", "topojson", "stl", "obj", "gltf", "glb", "dae", "fbx", "3ds", "3mf", "ply", "gcode", "step", "stp", "iges", "igs", "dxf", "abc", "musicxml"].contains(&ext.as_str())
 }
 
 /// For a file the user chose to open as a diagram.
@@ -109,9 +119,9 @@ pub fn placeholder(kind: &str, source: &str) -> String {
     format!("<pre class=\"diagram\" data-diagram=\"{kind}\">{}</pre>", escape_html(source))
 }
 
-/// The placeholder for a file. Models are only named: they may be large and binary.
+/// The placeholder for a file. Models are only named.
 pub fn file_placeholder(kind: &str, path: &Path, source: &str) -> String {
-    let source = if kind == "stl" { "" } else { source };
+    let source = if is_model(kind) { "" } else { source };
     format!(
         "<pre class=\"diagram\" data-diagram=\"{kind}\" data-file=\"{}\">{}</pre>",
         escape_html(&path.to_string_lossy()),
@@ -138,6 +148,12 @@ mod tests {
             ("h.md", "---\ntitle: x\n---\nexcalidraw-plugin: no", None),
             ("i.stl", "\u{1}", Some("stl")),
             ("j.json", "{}", None),
+            ("k.obj", "v 0 0 0", Some("model")),
+            ("l.obj", "\u{1}\0", None),
+            ("m.STEP", "ISO-10303-21;", Some("model")),
+            ("n.ply", "ply\nformat", Some("model")),
+            ("o.ply", "x", None),
+            ("p.dxf", "0\nEOF", Some("dxf")),
         ] {
             let file = dir.path().join(name);
             std::fs::write(&file, text).unwrap();

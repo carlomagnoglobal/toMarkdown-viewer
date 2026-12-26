@@ -17,6 +17,7 @@ use to_markdown_mcp::obsidian::{tools as vault_tools, vault as obsidian_vault};
 use to_markdown_mcp::pipeline::convert_any_to_markdown;
 
 mod clipboard_ops;
+mod blend;
 mod books;
 mod tables;
 mod config;
@@ -175,7 +176,7 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
                 let source = media::compressed_score(&p)?;
                 return Ok(rendered(diagrams::file_placeholder(kind, &p, &source), &source, "diagram", false));
             }
-            let (source, utf8) = if kind == "stl" { (String::new(), false) } else { read_text_lossless(&p)? };
+            let (source, utf8) = if diagrams::is_model(kind) { (String::new(), false) } else { read_text_lossless(&p)? };
             return Ok(rendered(diagrams::file_placeholder(kind, &p, &source), &source, "diagram", can_edit && utf8));
         }
         Some("playlist") => {
@@ -238,11 +239,13 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
             let html = match picture {
                 Ok(picture) => {
                     let (width, height) = picture.size.unwrap_or((0, 0));
-                    let html = ImageViewer::new(p.clone(), format, width, height)
+                    let html = ImageViewer::new(p.clone(), format.clone(), width, height)
                         .and_then(|v| v.showing(&picture.mime, picture.bytes.clone()).render())
                         .map_err(|e| e.to_string())?;
                     // The webview shows what it can, which may be nothing.
-                    if picture.damaged {
+                    if format == "blend" {
+                        format!("<div class=\"picture-warning note\">This is the preview saved in the file. Open it in Blender to see its model.</div>{html}")
+                    } else if picture.damaged {
                         format!("<div class=\"picture-warning\" role=\"alert\">This image is damaged. It may look blank or incomplete.</div>{html}")
                     } else {
                         html
@@ -304,6 +307,7 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
         }
         "dvi" => "dvi",
         "svg" => "image",
+        "blend" => "image", // its preview
         "ttf" | "otf" | "woff" | "woff2" => "font",
         "epub" | "kepub" | "azw" | "azw3" | "azw4" | "kfx" | "mobi" | "prc" | "fb2" | "fbz" | "chm" => "ebook",
         "cbz" | "cbr" | "cb7" | "cbt" => "comic",

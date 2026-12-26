@@ -499,7 +499,7 @@ fn embed_html(link: &wikilink::WikiLink, opts: &RenderOpts, depth: usize) -> Str
 fn embed_diagram(link: &wikilink::WikiLink, opts: &RenderOpts) -> Option<String> {
     let path = resolve_media(&link.target, opts).or_else(|| resolve_media(&format!("{}.md", link.target), opts))?;
     let kind = crate::diagrams::kind_of_file(&path)?;
-    let source = if kind == "stl" { String::new() } else { std::fs::read_to_string(&path).ok()? };
+    let source = if crate::diagrams::is_model(kind) { String::new() } else { std::fs::read_to_string(&path).ok()? };
     Some(crate::diagrams::file_placeholder(kind, &path, &source))
 }
 
