@@ -132,17 +132,23 @@ fn zip_archive(path: &Path) -> Result<zip::ZipArchive<impl Read + Seek>, String>
     zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| e.to_string())
 }
 
+fn damaged(path: &Path) -> String {
+    format!("This {} file is damaged, incomplete or protected.", crate::file_types::extension_of(path).to_uppercase())
+}
+
 /// Names of a comic's pages in reading order.
 pub fn comic_pages(path: &Path) -> Result<Vec<String>, String> {
+    // The libraries' own words help nobody.
+    let damaged = |e: String| if e.contains("too large") { e } else { damaged(path) };
     let names: Vec<String> = match archive_type(path)? {
-        Archive::Zip => zip_archive(path)?.file_names().map(String::from).collect(),
+        Archive::Zip => zip_archive(path).map_err(damaged)?.file_names().map(String::from).collect(),
         Archive::Rar => unrar::Archive::new(path)
             .open_for_listing()
-            .map_err(|e| e.to_string())?
+            .map_err(|e| damaged(e.to_string()))?
             .filter_map(Result::ok)
             .map(|entry| entry.filename.to_string_lossy().into_owned())
             .collect(),
-        kind => unpacked(path, &kind)?.keys().cloned().collect(),
+        kind => unpacked(path, &kind).map_err(damaged)?.keys().cloned().collect(),
     };
     let mut pages: Vec<String> = names.into_iter().filter(|n| is_page(n)).collect();
     if pages.is_empty() {
@@ -325,8 +331,22 @@ pub fn office_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
     convert(command, &output, Duration::from_secs(120))
 }
 
+/// Whether a file starts as its extension says, for the formats that only
+/// Calibre reads; it would not tell. Other programs use their names too.
+fn check_ebook(path: &Path) -> Result<(), String> {
+    let mut start = Vec::new();
+    std::fs::File::open(path).and_then(|f| f.take(8).read_to_end(&mut start)).map_err(|e| e.to_string())?;
+    match crate::file_types::extension_of(path).as_str() {
+        "kfx" if start.starts_with(b"\xeaDRMION\xee") => Err("This Kindle book is protected (DRM)".to_string()),
+        "kfx" if !start.starts_with(b"CONT") && !start.starts_with(b"PK") => Err("It is not a Kindle book".to_string()),
+        "chm" if !start.starts_with(b"ITSF") => Err("It is not a compiled HTML Help file".to_string()),
+        _ => Ok(()),
+    }
+}
+
 /// Convert an e-book with Calibre, for formats without an open reader.
 pub fn ebook_to_epub(path: &Path) -> Result<Vec<u8>, String> {
+    check_ebook(path)?;
     let calibre = installed(&[
         "ebook-convert",
         "ebook-convert.exe",
@@ -336,7 +356,7 @@ pub fn ebook_to_epub(path: &Path) -> Result<Vec<u8>, String> {
     .ok_or("Opening this e-book needs Calibre (for KFX, with its \"KFX Input\" plugin), which is not installed")?;
     let output = temp_output("epub");
     let mut command = Command::new(calibre);
-    command.arg(path).arg(&output);
+    command.arg(path).arg(&output).arg("--no-default-epub-cover");
     convert(command, &output, Duration::from_secs(300)).map_err(|e| {
         let kfx = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("kfx"));
         if kfx { format!("{e}. KFX files also need the \"KFX Input\" plugin in Calibre") } else { e }
@@ -371,7 +391,7 @@ pub fn djvu_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
     let dir = path.parent().unwrap_or(Path::new("."));
     // A mistake in the library must not take the app down.
     std::panic::catch_unwind(|| {
-        let document = djvu_rs::DjVuDocument::parse_from_dir(&data, dir).map_err(|e| e.to_string())?;
+        let document = djvu_rs::DjVuDocument::parse_from_dir(&data, dir).map_err(|_| damaged(path))?;
         djvu_rs::pdf::djvu_to_pdf(&document, &Default::default()).map_err(|e| e.to_string())
     })
     .unwrap_or_else(|_| Err(NOT_CONVERTED.to_string()))
@@ -450,6 +470,35 @@ mod tests {
         }
         out.extend(block(vec![0x7b, 0, 0x40, 7, 0]));
         out
+    }
+
+    #[test]
+    fn damaged_comics() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, start) in [("a.cbz", &b"PK\x03\x04"[..]), ("a.cbr", b"Rar!\x1a\x07\0"), ("a.cb7", b"7z\xbc\xaf\x27\x1c"), ("a.cbt", b"\x1f\x8b\x08")] {
+            let file = dir.path().join(name);
+            std::fs::write(&file, [start, b"cut off"].concat()).unwrap();
+            let error = comic_pages(&file).unwrap_err();
+            assert!(error.contains("damaged") || error.contains("no pictures"), "{name}: {error}");
+        }
+    }
+
+    #[test]
+    fn ebooks_with_the_wrong_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let check = |name: &str, bytes: &[u8]| {
+            let file = dir.path().join(name);
+            std::fs::write(&file, bytes).unwrap();
+            check_ebook(&file)
+        };
+        assert!(check("a.kfx", b"CONT\x02\0").is_ok());
+        assert!(check("a.kfx", b"PK\x03\x04").is_ok());
+        assert!(check("a.KFX", b"fx[1] = {").is_err());
+        assert!(check("a.kfx", b"\xeaDRMION\xee\0").unwrap_err().contains("DRM"));
+        assert!(check("a.chm", b"ITSF\x03\0").is_ok());
+        assert!(check("a.chm", b"<!DOCTYPE HTML>").is_err());
+        assert!(check("a.chm", b"").is_err());
+        assert!(check("a.mobi", b"x").is_ok());
     }
 
     #[test]
@@ -570,7 +619,7 @@ mod tests {
         std::fs::write(&file, "Hello book\n").unwrap();
         assert!(ebook_to_epub(&file).unwrap().starts_with(b"PK"));
         let kfx = dir.path().join("a.kfx");
-        std::fs::write(&kfx, "x").unwrap();
+        std::fs::write(&kfx, "CONT").unwrap();
         assert!(ebook_to_epub(&kfx).unwrap_err().contains("KFX Input"));
     }
 
