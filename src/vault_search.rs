@@ -372,6 +372,20 @@ fn lines(text: &str, within: Range<usize>) -> impl Iterator<Item = Range<usize>>
 /// Where a note has code: blocks and `inline`.
 pub fn code_ranges(text: &str) -> Vec<Range<usize>> { read_parts(text).code }
 
+/// The tags of a note, from its text and properties, without `#`.
+pub fn note_tags(text: &str) -> Vec<String> { read_parts(text).tags.into_iter().map(|(tag, _)| tag).collect() }
+
+/// The properties of a note with their values; nested ones have none.
+pub fn note_properties(text: &str) -> Vec<(String, Vec<String>)> {
+    use serde_yaml::Value::{Mapping, Sequence};
+    let plain = |v: &serde_yaml::Value| if matches!(v, Mapping(_) | Sequence(_)) { None } else { scalar(v) };
+    let all = |v| match v {
+        Sequence(list) => list.iter().filter_map(plain).collect(),
+        one => plain(&one).into_iter().collect(),
+    };
+    read_parts(text).properties.into_iter().map(|(name, value, _)| (name, all(value))).collect()
+}
+
 fn read_parts(text: &str) -> Parts {
     let mut parts = Parts::default();
     let mut body = 0;

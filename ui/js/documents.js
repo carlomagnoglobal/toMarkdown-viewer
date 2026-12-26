@@ -1690,10 +1690,38 @@ setSidebarWidth(parseInt(localStorage.getItem('sidebarWidth'), 10) || SIDEBAR_WI
   grip.addEventListener('dblclick', () => setSidebarWidth(SIDEBAR_WIDTH));
 }
 
-// Web links open in the browser; followed here they would replace the app.
-document.addEventListener('click', (e) => {
-  const a = e.target.closest?.('a[href]'), href = a?.getAttribute('href') || '';
-  if (!/^(https?|mailto):/i.test(href) || e.defaultPrevented) return;
+// Web links open in the browser and links to files in a tab; followed by the
+// window itself they would replace the app.
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest?.('a[href]'), href = a?.getAttribute('href').trim() || '';
+  if (!a || e.defaultPrevented || a.download || /^(wikilink|hashtag|blob|data):/i.test(href)) return;
+  const page = a.closest('#content, #edit-preview, #live-doc');
+  if (href.startsWith('#')) {
+    if (!page) return;
+    e.preventDefault();
+    if (href.length > 1 && !goToPart(href.slice(1), page)) toast('This document has no part named ' + href);
+    return;
+  }
   e.preventDefault();
-  invoke('open_url', { url: href }).catch(err => showError(String(err)));
+  try {
+    if (/^(https?|mailto):/i.test(href)) await invoke('open_url', { url: href });
+    else if (/^[a-z][a-z0-9+.-]+:/i.test(href) && !/^file:/i.test(href)) toast('Links of this kind cannot be opened: ' + href, 'error');
+    else {
+      const path = await invoke('resolve_link', { root: currentFolder, href, from: currentFile || '' });
+      const opened = await (e.ctrlKey || e.metaKey ? openInNewTab(path) : openFile(path));
+      const part = href.split('#')[1];
+      // After the scroll position of the file is restored.
+      if (part && opened !== false && path === currentFile) setTimeout(() => goToPart(part, { live: liveDocEl, split: editPreview }[viewMode] || contentBox), 50);
+    }
+  } catch (err) { showError(String(err)); }
 });
+// Scrolls to the element or heading that `#part` of a link names.
+function goToPart(part, page) {
+  try { part = decodeURIComponent(part); } catch { /* as it is written */ }
+  const headings = [...page.querySelectorAll('h1, h2, h3, h4, h5, h6')];
+  const named = (name) => headings.filter(h => headingKey(h.textContent) === headingKey(name));
+  const [, name, nth] = part.match(/^(.*)-(\d+)$/) || []; // "part-1": the second one
+  const target = page.querySelector(`[id="${CSS.escape(part)}"], a[name="${CSS.escape(part)}"]`) || named(part)[0] || (name && named(name)[nth]);
+  target?.scrollIntoView({ block: 'start' });
+  return !!target;
+}

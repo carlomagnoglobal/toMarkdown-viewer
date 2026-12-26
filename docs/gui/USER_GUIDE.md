@@ -144,7 +144,11 @@ The sidebar has four panes: **Files · Search · Tags · Tasks**.
 
 - **Quick switcher** — Cmd+O or Cmd+P; fuzzy-match by title or alias
 - **Command palette** — Cmd+K; run any app action by name
-- **Graph** — force-directed link graph (global or current note); drag nodes, filter, click to open
+- **Graph** — force-directed link graph (global or current note); drag nodes, filter, click to open. Other views of the same window:
+  - **Word** — frequent words, linked when notes use them together; click one to highlight its notes in the file tree
+  - **Tags** — tags linked to their notes, nested tags to their parents; click a tag to search for it
+  - **Properties** — each property, the values that two or more notes share, and the notes; click a property or value to search for it. Tags are left out, as they have their own graph
+  - **Tokens** — the 100 most used AI tokens (gpt-4o tokenizer) of the notes, linked when one follows the other, without punctuation, numbers and common words like "the"; click one to highlight its notes in the file tree
 - **Note panel** (below the sidebar) — frontmatter properties, tags, backlinks with context, outgoing links, related notes (vector similarity), and unlinked mentions
 - **Tabs** — Cmd+click opens in a new tab; Cmd+W closes; Cmd+1…9 switches; persisted per vault
 - **Daily note** — Cmd+D creates/opens today's note
