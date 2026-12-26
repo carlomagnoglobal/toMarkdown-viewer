@@ -200,7 +200,7 @@ fn run(command: &mut Command, limit: Duration) -> Result<bool, String> {
 const NOT_CONVERTED: &str = "The file could not be converted; it may be damaged or protected";
 
 /// Run a converter that writes `output`, stopping it after `limit`.
-fn convert(mut command: Command, output: &Path, limit: Duration) -> Result<Vec<u8>, String> {
+pub fn convert(mut command: Command, output: &Path, limit: Duration) -> Result<Vec<u8>, String> {
     let done = run(&mut command, limit);
     let data = std::fs::read(output).ok().filter(|data| !data.is_empty());
     let _ = std::fs::remove_file(output);
@@ -227,11 +227,11 @@ impl Drop for WorkDir {
     }
 }
 
-fn temp_output(ext: &str) -> PathBuf {
+pub fn temp_output(ext: &str) -> PathBuf {
     std::env::temp_dir().join(format!("tomarkdown-{}.{ext}", uuid::Uuid::new_v4()))
 }
 
-fn installed(names: &[&str]) -> Option<PathBuf> {
+pub fn installed(names: &[&str]) -> Option<PathBuf> {
     let on_path = std::env::var_os("PATH").unwrap_or_default();
     names
         .iter()

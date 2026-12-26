@@ -12,7 +12,7 @@ use crate::syntax::{self, escape_html, SYNTAXES};
 
 use to_markdown_mcp::obsidian::{callout, vault, wikilink};
 
-const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "tiff", "tif"];
+use crate::pictures::{self, EXTENSIONS as IMAGE_EXTS};
 const AUDIO_EXTS: &[&str] = &["mp3", "wav", "m4a", "ogg", "flac"];
 const VIDEO_EXTS: &[&str] = &["mp4", "webm", "mov", "ogv"];
 const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
@@ -102,14 +102,6 @@ fn base64_encode(data: &[u8]) -> String {
 
 fn mime_for_ext(ext: &str) -> &'static str {
     match ext {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        "bmp" => "image/bmp",
-        "ico" => "image/x-icon",
-        "tiff" | "tif" => "image/tiff",
         "pdf" => "application/pdf",
         "mp3" => "audio/mpeg",
         "wav" => "audio/wav",
@@ -642,6 +634,12 @@ fn resolve_src(src: &str, opts: &RenderOpts) -> String {
     if size > cap {
         return src.to_string();
     }
+    if IMAGE_EXTS.contains(&ext.as_str()) {
+        return match pictures::load(&path, &ext) {
+            Ok(p) => format!("data:{};base64,{}", p.mime, base64_encode(&p.bytes)),
+            Err(_) => src.to_string(),
+        };
+    }
     match std::fs::read(&path) {
         Ok(bytes) => format!("data:{};base64,{}", mime_for_ext(&ext), base64_encode(&bytes)),
         Err(_) => src.to_string(),
@@ -915,24 +913,14 @@ mod tests {
     }
 
     #[test]
-    fn tiff_images_render_as_data_urls() {
-        let root = vault();
-        let tiff_dir = root.join("attachments");
-        std::fs::create_dir_all(&tiff_dir).ok();
-        let tiff_path = tiff_dir.join("sample.tiff");
-        std::fs::write(&tiff_path, b"fakeTIFFdata").unwrap();
-        let opts = RenderOpts { file_dir: Some(&root), vault_root: Some(&root) };
-        let html = render_note("![[sample.tiff]]", &opts, 0);
-        assert!(
-            html.contains("data:image/tiff;base64,"),
-            "tiff should render as data URL; html: {}",
-            html
-        );
-        // Also test .tif extension
-        let tif_path = tiff_dir.join("sample.tif");
-        std::fs::write(&tif_path, b"fakeTIFFdata").unwrap();
-        let html = render_note("![[sample.tif]]", &opts, 0);
-        assert!(html.contains("data:image/tiff;base64,"), "tif should render as data URL; html: {}", html);
+    fn tiff_images_render_as_png() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = RenderOpts { file_dir: Some(dir.path()), vault_root: Some(dir.path()) };
+        for name in ["sample.tiff", "sample.tif"] {
+            image::RgbImage::new(2, 2).save_with_format(dir.path().join(name), image::ImageFormat::Tiff).unwrap();
+            let html = render_note(&format!("![[{name}]]"), &opts, 0);
+            assert!(html.contains("data:image/png;base64,"), "{html}");
+        }
     }
 
     #[test]

@@ -224,7 +224,7 @@
   #content { max-width: 860px; margin: 0 auto; padding: 32px 40px 80px; line-height: 1.6; }
   /* Images escape the 860px reading column and fill the pane instead. */
   #scroll.image-mode { overflow: hidden; }
-  #content.image-mode { max-width: none; padding: 0; height: 100%; }
+  #content.image-mode { position: relative; max-width: none; padding: 0; height: 100%; }
   #placeholder { color: var(--muted); text-align: center; margin-top: 30vh; }
   #content h1, #content h2 { border-bottom: 1px solid var(--border); padding-bottom: .3em; }
   #content a { color: var(--accent); }
@@ -672,6 +672,15 @@
   #doc-bar[hidden], #html-tabs[hidden], .rtf-page[hidden] { display: none; }
   .pdf-scroll { position: absolute; inset: 0; overflow: auto; background: color-mix(in srgb, var(--fg) 14%, var(--bg)); }
   .viewer-note { padding: 20vh 24px 0; text-align: center; color: var(--muted); }
+  .font-view { height: 100%; overflow: auto; padding: 20px 28px; box-sizing: border-box; background: var(--bg); color: var(--fg); }
+  .picture-warning { position: absolute; z-index: 1; top: 12px; left: 50%; transform: translateX(-50%); padding: 8px 14px; border: 1px solid var(--danger); border-radius: 6px; background: var(--bg); color: var(--danger); font-size: 13px; }
+  .font-view h1 { margin: 0 0 14px; font-size: 20px; }
+  .font-view h2 { margin: 24px 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .font-view input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); font-size: 14px; }
+  .font-line { display: flex; align-items: baseline; gap: 14px; margin: 10px 0; white-space: nowrap; overflow: hidden; }
+  .font-line small { flex: none; width: 34px; color: var(--muted); font-size: 11px; text-align: right; }
+  .font-chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 4px; }
+  .font-chars span { padding: 6px 0; border: 1px solid var(--border); border-radius: 4px; text-align: center; font-size: 24px; line-height: 1.3; overflow: hidden; }
   .viewer-note.with-text { padding-top: 24px; }
   .viewer-note .binary-actions { justify-content: center; }
   #viewer-wrap foliate-view { display: block; height: 100%; }
@@ -1494,6 +1503,22 @@ function syncImageMode() {
   scrollBox.classList.toggle('image-mode', !!viewer);
 
   if (inPaneZoom) { inPaneZoom.destroy(); inPaneZoom = null; }
+  const failed = contentBox.querySelector('.picture-failed');
+  if (failed && !failed.querySelector('.binary-actions')) addPictureActions(failed);
+  if (viewer) {
+    const img = viewer.querySelector('.image-viewer-img');
+    img.addEventListener('error', () => {
+      if (!viewer.isConnected) return;
+      const note = document.createElement('div');
+      note.className = 'viewer-note picture-failed';
+      note.innerHTML = '<p>This image is damaged or incomplete, so it cannot be shown.</p>';
+      if (/\.avif$/i.test(currentFile) && docSize >= 100 && /Linux/.test(navigator.userAgent)) {
+        note.firstChild.textContent = 'This AVIF image is damaged, or your system cannot show AVIF without heif-dec (on Ubuntu: sudo apt install libheif-examples).';
+      }
+      contentBox.replaceChildren(note);
+      syncImageMode();
+    }, { once: true });
+  }
   if (viewer && window.createZoomController) {
     // Built here rather than in the Rust markup: it's UI chrome, and its
     // lifecycle should match the controller's.
@@ -1524,6 +1549,17 @@ function syncImageMode() {
       else if (act === 'fit') inPaneZoom.reset();
     });
   }
+}
+
+// What else can be done with a picture that cannot be shown.
+function addPictureActions(note) {
+  const path = currentFile, box = document.createElement('div');
+  box.className = 'binary-actions';
+  box.innerHTML = '<button>Open in default app</button><button>View as hex</button>';
+  const [app, hex] = box.children;
+  app.onclick = () => invoke('open_external', { path }).catch(err => showError(String(err)));
+  hex.onclick = () => { openOnceAs.set(path, 'hex'); openFile(path, false); };
+  note.append(box);
 }
 
 // ---- Image lightbox (enhanced with zoom/pan) ----
@@ -5506,7 +5542,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && confirmInsertOverlay.classList.contains('show')) { e.stopPropagation(); resolveConfirmInsert(false); }
 }, true);
 
-const IMG_RE = /\.(png|jpe?g|gif|webp|svg|bmp)$/i;
+const IMG_RE = /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico|tiff?|jxl|psd|psb|hei[cf])$/i;
 async function applyDropAction(act, p) {
   const name = p.split('/').pop();
   if (act === 'copy') {

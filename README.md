@@ -12,6 +12,8 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Recycle bin** for safe file deletion with configurable retention
 - **Clipboard operations** with multiple encoding formats (Base64, Hex, Markdown)
 - **Image zoom** with pan capability (1x to 15x magnification)
+- **Images**: PNG, JPEG, GIF, WebP, AVIF, SVG, BMP, ICO, TIFF, JPEG XL and Photoshop (.psd, .psb), also inside notes, with a clear message when a file is damaged. On Linux, HEIC and often AVIF need `heif-dec` (`sudo apt install libheif-examples libheif-plugin-libde265`)
+- **Fonts** (.ttf, .otf, .woff, .woff2): sample text in several sizes and all their characters
 - **Syntax highlighting** for code files
 - **Rich text (RTF) and web page (HTML) editors** with formatting toolbars; the original file is backed up before the first save
 - **Readers** for PDF, EPUB, KEPUB, AZW, AZW3, MOBI, FB2, CBZ, CBR, CB7 and CBT. PostScript (.ps, .eps) needs [Ghostscript](https://ghostscript.com/), and KFX needs [Calibre](https://calibre-ebook.com/) with its KFX Input plugin. Books with DRM cannot be opened

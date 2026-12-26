@@ -173,6 +173,13 @@ const IMAGE_EXTENSIONS: &[(&str, &str)] = &[
     ("avif", "avif"),
     ("tiff", "tiff"),
     ("tif", "tiff"),
+    ("bmp", "bmp"),
+    ("ico", "ico"),
+    ("jxl", "jxl"),
+    ("psd", "psd"),
+    ("psb", "psb"),
+    ("heic", "heic"),
+    ("heif", "heif"),
 ];
 
 /// Detect file type based on file extension

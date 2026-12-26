@@ -64,6 +64,10 @@ bzip2 = "0.6"
 djvu-rs = { version = "=1.0.0-rc.3", default-features = false, features = ["std", "pdf"] }
 # Same version to_markdown_mcp uses, for token counts over a whole vault.
 tiktoken-rs = "0.12"
+jxl-oxide = { version = "0.12", features = ["image"] }
+ttf-parser = "0.25.1"
+brotli-decompressor = "6.4.2"
+tiff = { version = "0.11", features = ["zstd", "webp"] }
 
 # Renames that never replace a file.
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
