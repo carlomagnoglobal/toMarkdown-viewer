@@ -40,6 +40,12 @@ pub fn kind_of_file(path: &Path) -> Option<&'static str> {
         "md" if name.ends_with(".excalidraw.md") || is_excalidraw_note(&head(path)) => "excalidraw",
         "geojson" => "geojson",
         "topojson" => "topojson",
+        "gpx" => "gpx",
+        "kml" => "kml",
+        "kmz" => return Some("kml"), // compressed
+        // Also scripts of GameMaker, and descriptions of coordinate systems.
+        "gml" if head(path).trim_start_matches('\u{feff}').trim_start().starts_with('<') => "gml",
+        "wkt" if is_wkt_geometry(&head(path)) => "wkt",
         "abc" => "abc",
         "musicxml" => "musicxml",
         "mxl" => return Some("musicxml"), // compressed
@@ -62,7 +68,7 @@ pub fn is_model(kind: &str) -> bool {
 /// Whether an embed such as "![[plan.d2]]" names a diagram.
 pub fn is_diagram_name(name: &str) -> bool {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
-    ["mermaid", "mmd", "plantuml", "puml", "pu", "iuml", "wsd", "gv", "dot", "d2", "excalidraw", "geojson", "topojson", "stl", "obj", "gltf", "glb", "dae", "fbx", "3ds", "3mf", "ply", "gcode", "step", "stp", "iges", "igs", "dxf", "abc", "musicxml"].contains(&ext.as_str())
+    ["mermaid", "mmd", "plantuml", "puml", "pu", "iuml", "wsd", "gv", "dot", "d2", "excalidraw", "geojson", "topojson", "gpx", "kml", "kmz", "gml", "wkt", "stl", "obj", "gltf", "glb", "dae", "fbx", "3ds", "3mf", "ply", "gcode", "step", "stp", "iges", "igs", "dxf", "abc", "musicxml"].contains(&ext.as_str())
 }
 
 /// For a file the user chose to open as a diagram.
@@ -91,6 +97,12 @@ fn head(path: &Path) -> String {
     let mut start = Vec::new();
     let _ = std::fs::File::open(path).and_then(|f| f.take(2000).read_to_end(&mut start));
     String::from_utf8_lossy(&start).into_owned()
+}
+
+fn is_wkt_geometry(text: &str) -> bool {
+    let text = text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}').to_ascii_uppercase();
+    let text = text.split_once(';').filter(|(srid, _)| srid.starts_with("SRID=")).map_or(&*text, |(_, rest)| rest.trim_start());
+    ["POINT", "LINESTRING", "POLYGON", "MULTI", "GEOMETRYCOLLECTION", "CIRCULARSTRING", "COMPOUNDCURVE", "CURVEPOLYGON", "TRIANGLE", "TIN", "POLYHEDRALSURFACE"].iter().any(|word| text.starts_with(word))
 }
 
 /// Whether a text is Graphviz: comments, then "digraph name {" or similar.
@@ -154,6 +166,11 @@ mod tests {
             ("n.ply", "ply\nformat", Some("model")),
             ("o.ply", "x", None),
             ("p.dxf", "0\nEOF", Some("dxf")),
+            ("q.gpx", "<gpx/>", Some("gpx")),
+            ("r.gml", "<?xml?><gml:Point/>", Some("gml")),
+            ("s.gml", "var x = 1;", None),
+            ("t.wkt", "SRID=4326; point (1 2)", Some("wkt")),
+            ("u.wkt", "PROJCS[\"x\"]", None),
         ] {
             let file = dir.path().join(name);
             std::fs::write(&file, text).unwrap();

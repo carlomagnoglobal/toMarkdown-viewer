@@ -114,7 +114,7 @@ struct Rendered {
     read_minutes: usize,
     /// "markdown", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
     /// "comic", "playlist", "subtitle", "pdf", "postscript", "dvi", "djvu", "djvutext", "latexpdf", "word", "slides", "table",
-    /// "csv", "zip" or "media".
+    /// "csv", "zip", "font", "science" or "media".
     kind: &'static str,
     /// Whether the source can be edited and saved without losing data.
     editable: bool,
@@ -172,8 +172,8 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         }
         Some("diagram") => {
             let kind = diagrams::guess_kind(&p);
-            if file_types::extension_of(&p) == "mxl" {
-                let source = media::compressed_score(&p)?;
+            if let ext @ ("mxl" | "kmz") = &*file_types::extension_of(&p) {
+                let source = if ext == "mxl" { media::compressed_score(&p)? } else { zipped_kml(&p)? };
                 return Ok(rendered(diagrams::file_placeholder(kind, &p, &source), &source, "diagram", false));
             }
             let (source, utf8) = if diagrams::is_model(kind) { (String::new(), false) } else { read_text_lossless(&p)? };
@@ -190,6 +190,7 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         // The frontend loads these itself.
         Some("table") => return Ok(rendered(String::new(), "", "table", false)),
         Some("zip") => return Ok(rendered(String::new(), "", "zip", false)),
+        Some("science") => return Ok(rendered(String::new(), "", "science", false)),
         Some("font") => return Ok(rendered(String::new(), "", "font", false)),
         Some("media") => return Ok(rendered(String::new(), "", "media", false)),
         Some("ebook") => return Ok(rendered(String::new(), "", "ebook", false)),
@@ -261,6 +262,18 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
     }
 }
 
+/// The map in a compressed KML file (.kmz): its first .kml.
+fn zipped_kml(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    const DAMAGED: &str = "This KMZ file is damaged or incomplete.";
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|_| DAMAGED)?;
+    let name = zip.file_names().filter(|n| n.to_lowercase().ends_with(".kml")).min_by_key(|n| (n.matches('/').count(), *n != "doc.kml")).ok_or("This KMZ file has no map in it.")?.to_string();
+    let mut data = Vec::new();
+    zip.by_name(&name).map_err(|_| DAMAGED)?.take(64 << 20).read_to_end(&mut data).map_err(|_| DAMAGED)?;
+    Ok(String::from_utf8_lossy(&data).into_owned())
+}
+
 /// How a file is opened unless the user chose otherwise. None: as Markdown,
 /// code, image or hex, depending on its content.
 fn behavior_of(p: &Path) -> Option<&'static str> {
@@ -309,6 +322,10 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
         "svg" => "image",
         "blend" => "image", // its preview
         "ttf" | "otf" | "woff" | "woff2" => "font",
+        "h5" | "hdf5" | "he5" | "nc4" | "cdl" | "fits" | "fts" => "science",
+        // Also instructions for machines, and what sport watches record.
+        "nc" if starts_with(b"CDF") || starts_with(b"\x89HDF") || starts_with(b"netcdf") => "science",
+        "fit" if starts_with(b"SIMPLE") => "science",
         "epub" | "kepub" | "azw" | "azw3" | "azw4" | "kfx" | "mobi" | "prc" | "fb2" | "fbz" | "chm" => "ebook",
         "cbz" | "cbr" | "cb7" | "cbt" => "comic",
         "pdf" => "pdf",
@@ -2837,6 +2854,27 @@ mod tests {
     }
 
     #[test]
+    fn compressed_maps() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.kmz");
+        let write = |names: &[&str]| {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+            for name in names {
+                zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(name.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+        };
+        write(&["files/other.kml", "b.kml", "doc.kml", "a.png"]);
+        assert_eq!(zipped_kml(&file).unwrap(), "doc.kml");
+        write(&["a.png"]);
+        assert_eq!(zipped_kml(&file).unwrap_err(), "This KMZ file has no map in it.");
+        std::fs::write(&file, "no").unwrap();
+        assert_eq!(zipped_kml(&file).unwrap_err(), "This KMZ file is damaged or incomplete.");
+    }
+
+    #[test]
     fn open_file_follows_the_chosen_behavior() {
         let dir = tempfile::tempdir().unwrap();
         let open = |name: &str, bytes: &[u8], open_as: Option<&str>| {
@@ -2845,7 +2883,7 @@ mod tests {
             let r = open_file(p.display().to_string(), None, open_as.map(String::from));
             tauri::async_runtime::block_on(r).unwrap()
         };
-        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.chm", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ppt", "slides"), ("a.PPTX", "slides"), ("a.ppsx", "slides"), ("a.odp", "slides"), ("a.fodp", "slides"), ("a.xltx", "table"), ("a.fods", "table"), ("a.pot", "code"), ("a.key", "code"), ("a.numbers", "code"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.srt", "subtitle"), ("a.VTT", "subtitle"), ("a.ass", "subtitle"), ("a.dfxp", "subtitle"), ("a.smi", "code"), ("a.scc", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code")] {
+        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.chm", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ppt", "slides"), ("a.PPTX", "slides"), ("a.ppsx", "slides"), ("a.odp", "slides"), ("a.fodp", "slides"), ("a.xltx", "table"), ("a.fods", "table"), ("a.pot", "code"), ("a.key", "code"), ("a.numbers", "code"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.srt", "subtitle"), ("a.VTT", "subtitle"), ("a.ass", "subtitle"), ("a.dfxp", "subtitle"), ("a.smi", "code"), ("a.scc", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code"), ("a.h5", "science"), ("a.HDF5", "science"), ("a.fits", "science"), ("a.cdl", "science"), ("a.nc", "code"), ("a.fit", "code"), ("a.gpx", "diagram"), ("a.kml", "diagram"), ("a.gml", "code"), ("a.wkt", "code")] {
             assert_eq!(open(name, b"x", None).kind, kind, "{name}");
         }
         let rtf = open("a.rtf", br"{\rtf1 one two\par}", None);
@@ -2855,6 +2893,12 @@ mod tests {
         assert_eq!(open("a.key", b"PK\x03\x04", None).kind, "slides");
         assert_eq!(open("a.numbers", b"PK\x03\x04", None).kind, "table");
         assert_eq!(open("a.pot", b"\xd0\xcf\x11\xe0", None).kind, "slides");
+        for start in [&b"CDF\x01"[..], b"\x89HDF\r\n", b"netcdf a {}"] {
+            assert_eq!(open("a.nc", start, None).kind, "science");
+        }
+        assert_eq!(open("a.fit", b"SIMPLE  =", None).kind, "science");
+        assert_eq!(open("a.gml", b"<gml:Point/>", None).kind, "diagram");
+        assert_eq!(open("a.wkt", b"POINT (1 2)", None).kind, "diagram");
         assert_eq!(open("a.smi", b"<SAMI>", None).kind, "subtitle");
         assert_eq!(open("a.scc", b"Scenarist_SCC V1.0", None).kind, "subtitle");
         assert_eq!(open("a.xml", b"<tt xmlns=\"http://www.w3.org/ns/ttml\"/>", None).kind, "subtitle");

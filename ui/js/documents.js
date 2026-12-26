@@ -14,7 +14,7 @@ const BEHAVIORS = {
   auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX',
   html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', slides: 'Presentation', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'CSV table',
   table: 'Spreadsheet or database', zip: 'ZIP archive', media: 'Video or audio', playlist: 'Playlist', subtitle: 'Subtitles',
-  diagram: 'Diagram, map, 3D model or sheet music', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', hex: 'Binary (hex)', external: 'Default app of the system',
+  diagram: 'Diagram, map, 3D model or sheet music', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', science: 'Scientific data', hex: 'Binary (hex)', external: 'Default app of the system',
 };
 const KNOWN_TYPES = {
   markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv'],
@@ -24,14 +24,14 @@ const KNOWN_TYPES = {
   code: ('py js mjs cjs ts tsx jsx c h cpp cc cxx hpp cs java kt kts scala go rs swift rb php pl lua r jl dart ex exs erl hs clj lisp el '
     + 'sh bash zsh fish ps1 bat cmd sql pkb pks pls json jsonc yaml yml toml ini cfg conf env properties css scss less vue svelte '
     + 'gradle groovy cmake makefile dockerfile jenkinsfile tf proto graphql vb vbs asm diff patch ly').split(' '),
-  xml: ['xml', 'xsd', 'xsl', 'xslt', 'rss', 'atom', 'wsdl', 'plist', 'xaml', 'csproj', 'pom', 'kml', 'gpx'],
+  xml: ['xml', 'xsd', 'xsl', 'xslt', 'rss', 'atom', 'wsdl', 'plist', 'xaml', 'csproj', 'pom'],
   latex: ['tex', 'cls', 'sty', 'bib', 'bst', 'ltx', 'dtx'],
-  diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'stl', 'obj', 'gltf', 'glb', 'dae', 'fbx', '3ds', '3mf', 'ply', 'gcode', 'step', 'stp', 'iges', 'igs', 'dxf', 'abc', 'musicxml', 'mxl'],
+  diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'gpx', 'kml', 'kmz', 'gml', 'wkt', 'stl', 'obj', 'gltf', 'glb', 'dae', 'fbx', '3ds', '3mf', 'ply', 'gcode', 'step', 'stp', 'iges', 'igs', 'dxf', 'abc', 'musicxml', 'mxl'],
   html: ['html', 'htm', 'xhtml', 'mht', 'mhtm', 'mhtml'], rtf: ['rtf'], word: ['doc', 'docx', 'docm', 'dot', 'dotx', 'dotm', 'odt', 'ott'],
   slides: ['ppt', 'pptx', 'pptm', 'pps', 'ppsx', 'ppsm', 'pot', 'potx', 'potm', 'odp', 'otp', 'fodp', 'key'],
   pdf: ['pdf'], postscript: ['ps', 'eps'], dvi: ['dvi'], djvu: ['djvu', 'djv'], ebook: ['epub', 'kepub', 'azw', 'azw3', 'kfx', 'mobi', 'prc', 'fb2', 'fbz', 'chm'],
   comic: ['cbz', 'cbr', 'cb7', 'cbt'], image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico', 'tif', 'tiff', 'jxl', 'psd', 'psb', 'heic', 'heif', 'blend'],
-  font: ['ttf', 'otf', 'woff', 'woff2'],
+  font: ['ttf', 'otf', 'woff', 'woff2'], science: ['h5', 'hdf5', 'he5', 'nc', 'nc4', 'cdl', 'fits', 'fit', 'fts'],
 };
 const knownType = (ext) => Object.keys(KNOWN_TYPES).find(b => KNOWN_TYPES[b].includes(ext));
 const TEXT_KINDS = ['text', 'xml', 'latex', 'code'];
@@ -550,7 +550,7 @@ function htmlToRtf(root, head) {
 }
 
 // ---- Readers ----
-const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'slides', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media', 'playlist', 'subtitle', 'font'];
+const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'slides', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media', 'playlist', 'subtitle', 'font', 'science'];
 let viewer = null; // { close, next?, prev?, bar } of the reader on screen
 function closeViewer() {
   try { viewer?.close?.(); } catch (e) { console.warn(e); }
@@ -603,7 +603,7 @@ async function openViewer(kind, path) {
   const current = () => viewer === mine;
   if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${['word', 'slides', 'latexpdf', 'djvu'].includes(kind) || [...CALIBRE_TYPES, ...OFFICE_TABLES].includes(typeKey(path)) ? 'Converting' : 'Opening'}…</div>`;
   try {
-    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, slides: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, playlist: openPlaylist, subtitle: openSubtitles, font: openFont }[kind];
+    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, slides: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, playlist: openPlaylist, subtitle: openSubtitles, font: openFont, science: openScience }[kind];
     await open(path, mine, current, kind);
     if (current() && ['ebook', 'comic'].includes(kind) && (mine.incomplete || await invoke('is_cut_off', { path })) && current()) {
       const warning = document.createElement('div');
@@ -625,7 +625,7 @@ async function openViewer(kind, path) {
   } catch (e) {
     const rest = !/not installed|password/.test(e) && (kind === 'slides' || typeKey(path) === 'numbers') ? await invoke('slides_rest', { path }).catch(() => null) : null;
     // Not for formats that are text themselves, or when a program is missing.
-    const text = ['pdf', 'postscript', 'latexpdf', 'html', 'csv', 'playlist', 'subtitle'].includes(kind) || typeKey(path) === 'fb2' || rest?.text || rest?.preview.length || /not installed|password/.test(e) ? ''
+    const text = ['pdf', 'postscript', 'latexpdf', 'html', 'csv', 'playlist', 'subtitle'].includes(kind) || typeKey(path) === 'fb2' || /^This (FITS|CDL) /.test(e?.message) && !/^This FITS file is damaged or incomplete\.$/.test(e.message) || rest?.text || rest?.preview.length || /not installed|password/.test(e) ? ''
       : await invoke('found_text', { path }).catch(() => '');
     if (!current()) return;
     closeViewer();
