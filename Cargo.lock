@@ -8076,7 +8076,7 @@ dependencies = [
 
 [[package]]
 name = "to_markdown_gui"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "anyhow",
  "apache-avro",
