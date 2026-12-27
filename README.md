@@ -18,7 +18,7 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Rich text (RTF) and web page (HTML) editors** with formatting toolbars; the original file is backed up before the first save
 - **Readers** for PDF, EPUB, KEPUB, AZW, AZW3, MOBI, FB2, CBZ, CBR, CB7 and CBT. PostScript (.ps, .eps) needs [Ghostscript](https://ghostscript.com/), and CHM and KFX need [Calibre](https://calibre-ebook.com/), KFX also its KFX Input plugin. Books with DRM cannot be opened
 - **Word and OpenDocument text** (.doc, .docx, .docm, .dot, .dotx, .dotm, .odt, .ott) through [LibreOffice](https://www.libreoffice.org/), and **DVI** through dvipdfmx (`sudo apt install texlive-binaries texlive-fonts-recommended`)
-- **Tool bars for each kind of text**: Notepad menus for plain text, a tree view and source for XML, LaTeX with PDF preview (needs pdflatex), and code with an outline
+- **Tool bars for each kind of text**: Notepad menus for plain text, a tree view and source for XML, LaTeX, and code with an outline
 - **DjVu** scans (.djvu, .djv) with selectable text, and DjVu-XML text files as pages, and **SVG** drawings with an XML source editor
 - **Diagrams, drawn without internet**: Mermaid, PlantUML (with C4), Graphviz (DOT), D2 and Excalidraw, plus GitHub's `geojson`, `topojson`, `stl` and `math` blocks. In notes and as files (.mmd, .puml, .gv, .dot, .d2, .excalidraw, .excalidraw.md, .geojson, .topojson), with zoom, full screen, a live preview while you type, templates to insert, and copying or saving as PNG or SVG
 - **Maps**, also embedded in notes: GeoJSON, TopoJSON, GPX tracks, KML and KMZ, GML and WKT, on a world map that is part of the app. Coordinates in Web Mercator and UTM are converted; those of other systems are drawn without the world
@@ -37,7 +37,8 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Sheet music** in ABC notation (.abc, and `abc` blocks in notes) and MusicXML (.musicxml, .mxl). LilyPond files (.ly) open as source
 - **Web archives** (.mht, .mhtm, .mhtml) with their pictures, read and edited like web pages
 - **Wiki pages** in MediaWiki's wikitext (.wiki, .wikitext, .mediawiki, .mw): headings, lists, tables, links between pages, references and conditions, with a preview next to the source. Templates are shown by their name and values, as their look is in the wiki, not in the file
-- **Text files** (.txt) open as what they hold: plain text, Markdown, a wiki page or a table (CSV, TSV). **As: …** in the tool bar changes it
+- **LaTeX** (.tex, .ltx, .bib): a finished page with formulas, tables, references and citations, without TeX installed; the source with a live preview, completion and a check for mistakes; and the real PDF with a list of problems (needs TeX)
+- **Text files** (.txt) open as what they hold: plain text, Markdown, a wiki page, LaTeX or a table (CSV, TSV). **As: …** in the tool bar changes it
 - **Task lists**: write `- [ ] text` for a task and `- [x] text` for a done one, or use the ☑ Task button. Click a box to tick it or clear it; the file is saved
 - **Left bar tabs** for vaults, files, the contents of the open document, recent files, search, tags and tasks
 - **Vault search** like [Obsidian's](https://obsidian.md/help/plugins/search) (Ctrl+Shift+F): `OR`, `-`, "exact text", `/regex/`, `[property:value]`, and `file:`, `path:`, `tag:`, `line:`, `block:`, `section:` and `task:` operators, with sorting, search terms explained in plain words, and `query` blocks that show results inside a note

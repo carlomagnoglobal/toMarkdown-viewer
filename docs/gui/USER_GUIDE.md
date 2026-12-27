@@ -174,6 +174,27 @@ Also in the **Edit** menu, the command palette and the **Find** button of the ed
 
 On macOS, **Export RTF** is now Cmd+Option+E.
 
+## LaTeX and TeX
+
+LaTeX documents (.tex, .ltx, .latex) open as a finished page. This view is made by the app: **TeX does not have to be installed**. The tabs below the document change between:
+
+- **Page**: title, contents, sections, lists, tables, figures, footnotes, references, citations from .bib files, theorems, code and formulas. Your own commands (`\newcommand`, `\def`, `\newenvironment`, `\newtheorem`) and other files (`\input`, `\include`, your own .sty) are used too. Its aim is reading; for the exact layout, use the PDF.
+- **Source** (Ctrl+E): the text, with the page next to it, updated as you type. Double-click a paragraph on the page to go to its line.
+- **PDF**: the real pages, made with the TeX on your computer, with the bibliography and the index. **Problems** lists what TeX reported; choose one to go to its line. If a package is missing, the message says what to install.
+
+While editing:
+
+- The **LaTeX tool bar** has headings, bold (Ctrl+B), italic (Ctrl+I), lists, formulas, symbols, and **Insert** with tables, figures, matrices, theorems, citations and more. **Check** looks for braces and environments that are not closed, and for labels that are missing or used twice.
+- **Completion**: type `\` and two letters for commands, `\begin{` for environments (the end is added), `\ref{` for your labels, and `\cite{` for the references of your .bib files. Enter or Tab accepts, Esc closes.
+
+Bibliographies (.bib) open as a list of references; keys used twice are marked. Classes and packages (.cls, .sty, .dtx, .bst) are shown as source.
+
+Good to know:
+
+- Drawings in TikZ and similar, and PDF or EPS pictures, are only in the PDF; the page shows a note in their place. Commands the page does not know are listed at its end.
+- To see the PDF of a part of a larger document, put `% !TEX root = main.tex` in its first line. `% !TEX program = lualatex` (or `xelatex`) chooses the program; without it, the app chooses one by the packages of the document.
+- For the PDF of most documents on Ubuntu: `sudo apt install texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-science texlive-bibtex-extra biber cm-super`. Documents cannot start other programs, so the package `minted` does not work in the PDF.
+
 ## Wiki pages (wikitext)
 
 Files in the markup of MediaWiki, the software of Wikipedia (.wiki, .wikitext, .mediawiki, .mw), open as a finished page. **Edit** (Ctrl+E) shows the source with a preview next to it.
@@ -188,7 +209,7 @@ The **wiki tool bar** is shown for wiki pages only, also while reading: headings
 
 ## Text files (.txt)
 
-A .txt file can hold plain text, Markdown, a wiki page or a table (CSV or TSV). The app looks at the text and opens it as what it is; when the signs are not clear, it stays plain text. **As: …** in the tool bar changes it, and the app remembers your choice for that file. The file itself is not changed.
+A .txt file can hold plain text, Markdown, a wiki page, LaTeX or a table (CSV or TSV). The app looks at the text and opens it as what it is; when the signs are not clear, it stays plain text. **As: …** in the tool bar changes it, and the app remembers your choice for that file. The file itself is not changed.
 
 To always see .txt files as plain text, choose **Plain text** for `txt` in the file type settings.
 

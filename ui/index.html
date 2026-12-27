@@ -570,11 +570,11 @@
   }
   #autocomplete div { padding: 5px 10px; cursor: pointer; }
   #autocomplete div.sel, #autocomplete div:hover { background: var(--active); }
-  #wiki-ac { position: fixed; z-index: 280; display: none; min-width: 220px; max-height: 40vh; overflow-y: auto;
+  :is(#wiki-ac, #tex-ac) { position: fixed; z-index: 280; display: none; min-width: 220px; max-height: 40vh; overflow-y: auto;
     background: var(--bg, #fff); border: 1px solid rgba(128,128,128,.35); border-radius: 8px;
     box-shadow: 0 6px 24px rgba(0,0,0,.25); font-size: 13px; }
-  #wiki-ac div { padding: 5px 10px; cursor: pointer; }
-  #wiki-ac div.sel { background: rgba(100,140,220,.25); }
+  :is(#wiki-ac, #tex-ac) div { padding: 5px 10px; cursor: pointer; }
+  :is(#wiki-ac, #tex-ac) div.sel { background: rgba(100,140,220,.25); }
   #prompt-box, .dialog-box {
     position: absolute; top: 20vh; left: 50%; transform: translateX(-50%);
     width: 520px; background: var(--bg); border: 1px solid var(--border);
@@ -659,6 +659,46 @@
   .wiki-refs { font-size: .92em; }
   .wiki-refs a[href^="#"], .wiki-ref a { text-decoration: none; }
   .wiki-categories { margin-top: 24px; padding-top: 10px; border-top: 1px solid var(--border); font-size: .9em; }
+  .tex-title { margin: 0 0 24px; text-align: center; }
+  .tex-title h1 { border: 0; margin-bottom: 8px; }
+  .tex-authors { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 32px; }
+  .tex-abstract { margin: 16px 6%; font-size: .94em; text-align: center; }
+  .tex-abstract p { text-align: left; }
+  .tex-number { margin-right: .5em; color: var(--muted); }
+  .tex-logo sup, .tex-logo sub { font-size: .75em; line-height: 0; }
+  .tex-logo sup { margin: 0 -.12em 0 -.3em; vertical-align: .25em; }
+  .tex-logo sub { margin: 0 -.1em; vertical-align: -.2em; }
+  .tex-sc { font-variant: small-caps; }
+  .tex-box { padding: 1px 5px; border: 1px solid var(--border); }
+  .tex-center, .tex-float { text-align: center; }
+  span.tex-center { display: block; }
+  .tex-float { margin: 20px 0; }
+  :is(#content, #edit-preview) :is(.tex-float, .tex-center) table { width: fit-content; max-width: 100%; margin: 0 auto; }
+  .tex-float img, .tex-page img { max-width: 100%; }
+  .tex-page figcaption { margin: 6px 0; font-size: .93em; text-align: center; }
+  .tex-sub { display: inline-block; max-width: 48%; margin: 4px; vertical-align: top; }
+  .tex-mini { display: inline-block; max-width: 48%; vertical-align: top; }
+  .tex-theorem { margin: 14px 0; padding: 2px 14px; border-left: 3px solid var(--accent); }
+  .tex-proof { position: relative; }
+  .tex-qed { position: absolute; right: 0; bottom: 0; }
+  .tex-marked { list-style: none; }
+  .tex-marked .tex-mark { display: inline-block; min-width: 1.6em; margin-left: -1.9em; }
+  .tex-page dt { font-weight: 600; }
+  .tex-page dd { margin-left: 24px; }
+  .tex-toc { margin: 16px 0; }
+  .tex-toc ul { list-style: none; padding-left: 8px; }
+  .tex-toc a, .tex-page sup a { text-decoration: none; }
+  .tex-frame { margin: 18px 0; padding: 8px 20px; border: 1px solid var(--border); border-radius: 6px; }
+  .tex-notes { margin-top: 28px; padding-top: 10px; border-top: 1px solid var(--border); font-size: .9em; }
+  .tex-own { list-style: none; padding-left: 0; }
+  .tex-refs li, .tex-bib li { margin: 8px 0; }
+  .tex-bib small, .tex-count, .tex-drawing, .tex-unknown { color: var(--muted); }
+  .tex-drawing { padding: 10px 14px; border: 1px dashed var(--border); border-radius: 4px; }
+  .tex-unknown { margin-top: 28px; font-size: .88em; }
+  .tex-missing { color: var(--danger); }
+  .tex-margin { float: right; clear: right; width: 28%; margin-left: 12px; }
+  .tex-red { color: #d33; } .tex-blue { color: #47f; } .tex-green { color: #2a9d4a; } .tex-orange { color: #e07b1a; } .tex-purple, .tex-violet { color: #a050d0; }
+  .tex-brown { color: #a5692e; } .tex-magenta { color: #d0389b; } .tex-teal { color: #159a9a; } .tex-gray { color: var(--muted); }
   .wiki-categories span { margin-left: 6px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 10px; }
   audio, video { max-width: 100%; }
   body.no-sidebar #sidebar { display: none; }
@@ -1372,6 +1412,7 @@
   </div>
   <div id="autocomplete"></div>
   <div id="wiki-ac" role="listbox"></div>
+  <div id="tex-ac" role="listbox"></div>
   <div id="hover-pop"></div>
   <div id="ctx-menu"></div>
   <div id="prompt-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="prompt-title">
@@ -1673,6 +1714,7 @@
   </div>
 <script src="js/text-tools.js"></script>
 <script src="js/documents.js"></script>
+<script src="js/latex.js"></script>
 <script src="js/diagrams.js"></script>
 <script src="js/models.js"></script>
 <script src="js/geo.js"></script>
@@ -3643,7 +3685,7 @@ async function saveNow(silent = false) {
 // and saves silently (no toast). Cmd+S / blur still call saveNow() with
 // feedback. (This replaces the earlier 800ms non-silent timer that lived
 // here in Phase 1 — keeping only one autosave mechanism avoids double-saves.)
-let saveTimer = null, previewTimer = null;
+let saveTimer = null, previewTimer = null, previewSeq = 0;
 async function refreshEditPreview() {
   if (docKind === 'diagram') {
     const pre = document.createElement('pre');
@@ -3654,11 +3696,13 @@ async function refreshEditPreview() {
     postRender(editPreview);
     return;
   }
-  if (!['markdown', 'wiki'].includes(docKind)) { editPreview.innerHTML = ''; return; }
+  if (!['markdown', 'wiki', 'tex'].includes(docKind)) { editPreview.innerHTML = ''; return; }
   const file = currentFile;
-  const html = docKind === 'wiki' ? await invoke('render_wiki', { source: editor.value, vaultRoot: currentFolder, filePath: file })
+  const seq = ++previewSeq;
+  const html = docKind === 'tex' ? await invoke('render_latex', { source: editor.value, vaultRoot: currentFolder, filePath: file })
+    : docKind === 'wiki' ? await invoke('render_wiki', { source: editor.value, vaultRoot: currentFolder, filePath: file })
     : await invoke('render_markdown', { md: editor.value, vaultRoot: currentFolder, filePath: file });
-  if (file !== currentFile) return;
+  if (file !== currentFile || seq !== previewSeq) return;
   editPreview.innerHTML = html;
   postRender(editPreview);
 }
@@ -4340,7 +4384,7 @@ function codeKeydown(e) {
   document.execCommand('insertText', false, text);
 }
 editor.addEventListener('keydown', (e) => {
-  if (docKind !== 'markdown') { codeKeydown(e); return; }
+  if (docKind !== 'markdown') { if (!texAcKeydown(e)) codeKeydown(e); return; }
   if (acKeydown(e)) return;
   formatKeydown(e, editor);
 });
@@ -4655,6 +4699,7 @@ document.getElementById('tree-box').addEventListener('contextmenu', (e) => {
     { label: 'New web page', run: () => newDocument('html', dirOf) },
     { label: 'New text document', run: () => newDocument('txt', dirOf) },
     { label: 'New XML document', run: () => newDocument('xml', dirOf) },
+    { label: 'New LaTeX document', run: () => newDocument('tex', dirOf) },
     ...pickMenu(path),
   ];
   if (!isDir) {
@@ -5368,7 +5413,7 @@ async function applyMode(mode) {
   editorWrap.classList.toggle('show', mode === 'split');
   editorWrap.classList.toggle('code', docKind !== 'markdown');
   editorWrap.classList.toggle('diagram', docKind === 'diagram');
-  editorWrap.classList.toggle('wiki', docKind === 'wiki');
+  editorWrap.classList.toggle('wiki', ['wiki', 'tex'].includes(docKind));
   const btn = document.getElementById('edit-toggle');
   btn.textContent = mode === 'read' ? 'Edit' : mode === 'live' || (mode === 'rich' && docKind === 'html') ? 'Source' : 'Reading';
   btn.disabled = !docEditable;

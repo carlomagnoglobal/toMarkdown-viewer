@@ -8,7 +8,7 @@ use std::path::Path;
 /// As much of the file as is looked at.
 const HEAD: u64 = 64 << 10;
 
-/// "markdown", "wiki" or "csv"; None for plain text.
+/// "markdown", "wiki", "tex" or "csv"; None for plain text.
 pub fn of_file(path: &Path) -> Option<&'static str> {
     use std::io::Read;
     let mut head = Vec::new();
@@ -21,6 +21,7 @@ pub fn of_file(path: &Path) -> Option<&'static str> {
 pub fn guess(text: &str) -> Option<&'static str> {
     let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
     if is_packed_code(&text) { return None; }
+    if LATEX.is_match(&text).unwrap_or(false) { return Some("tex"); }
     if separator(&text).is_some() { return Some("csv"); }
     let (body, fenced) = without_fences(&text);
     let score = |signs: &[(Regex, u32)]| signs.iter().filter(|(r, _)| r.is_match(&body).unwrap_or(false)).map(|(_, n)| n).sum::<u32>();
@@ -52,6 +53,8 @@ static MARKDOWN: Lazy<Vec<(Regex, u32)>> = Lazy::new(|| signs(&[
     (r"(?m)^[-*+] \S.*\n[-*+] \S", 1),
     (r"(?<!`)`[^`\n]+`(?!`)", 1),
 ]));
+// After comments only: other texts can have an example of it.
+static LATEX: Lazy<Regex> = Lazy::new(|| Regex::new(r"\A(?:\s*(?:%.*)?\n)*\s*\\(?:documentclass|documentstyle|begin\{document\})").unwrap());
 static WIKI: Lazy<Vec<(Regex, u32)>> = Lazy::new(|| signs(&[
     (r"(?i)\A\s*#redirec\w* ?\[\[", 3),
     (r"(?m)^\{\|.*\n(?:.*\n)*?\|\}", 3),
@@ -108,6 +111,8 @@ mod tests {
             ("name,age\nAna,3\nLuis,4\n", Some("csv")),
             ("name\tage\r\nAna\t3\r\n", Some("csv")),
             ("a;b;c\n1;\"x;y\";3\n4;;6\n", Some("csv")),
+            ("% a comment\n\n\\documentclass[a4paper]{article}\n\\begin{document}\n", Some("tex")),
+            ("Write \\documentclass{article} first.", None),
             // Plain text.
             ("", None),
             ("Dear all,\nThank you, and goodbye.\nYours,\n", None),
