@@ -31,3 +31,6 @@ desktop.ini
 *.log
 .env
 .env.local
+
+# Word graph index the app writes into an opened vault
+.tomarkdown_word_graph.db*
