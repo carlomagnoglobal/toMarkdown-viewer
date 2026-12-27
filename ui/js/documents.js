@@ -389,15 +389,6 @@ async function editPageTitle() {
   else { showError('This page has no <head> section to put a title in.'); return; }
   richChanged();
 }
-async function findInDocument() {
-  const text = await ask('Find', { value: findInDocument.last || '' });
-  if (!text) return;
-  findInDocument.last = text;
-  if (viewMode === 'rich') richFocus();
-  const win = rich?.frame && viewMode === 'rich' ? rich.frame.contentWindow : window;
-  if (!win.find(text, false, false, true)) toast(`“${text}” was not found`);
-}
-
 // ---- HTML → RTF ----
 function htmlToRtf(root, head) {
   const twips = (px) => Math.round((parseFloat(px) || 0) * 15);
@@ -984,7 +975,7 @@ async function openDjvuText(path, me, current) {
   let page = 1;
   const show = (n) => { page = n; setPosition(path, n); showPosition(n, pages.length); };
   Object.assign(me, {
-    pages: pages.length, page: () => page, find: findInDocument, source: () => openAs('xml'),
+    pages: pages.length, page: () => page, source: () => openAs('xml'),
     go: (n) => { n = Math.max(1, Math.min(pages.length, n)); list.scrollTop = n === 1 ? 0 : pages[n - 1].offsetTop - 12; show(n); },
   });
   const last = getPosition(path);
@@ -1443,7 +1434,7 @@ function editUndo(command) {
 const BARS = {
   // WordPad: standard bar, then format bar.
   rtf: () => [
-    [['New', 'New rich text document', () => newDocument('rtf')], SAVE, ['Print', 'Print', () => printDocument()], ['Find', 'Find text', findInDocument], '|',
+    [['New', 'New rich text document', () => newDocument('rtf')], SAVE, ['Print', 'Print', () => printDocument()], ['Find', `Find and replace (${MOD}+F)`, () => openFind()], '|',
       ...clipboardButtons(), ...undoButtons(), '|', ['Picture', 'Insert a picture', () => insertRichPicture()], ['Table', 'Insert a table', insertRichTable],
       ['Link', 'Insert a link', insertRichLink], ['Date/Time', 'Insert the date and time', () => richExec('insertText', new Date().toLocaleString())]],
     [...fontControls(), '|', ...formatButtons(), ['<s>S</s>', 'Strikethrough', () => richExec('strikeThrough'), 'strikeThrough'],
@@ -1452,7 +1443,7 @@ const BARS = {
   ],
   // FrontPage: standard bar, then format bar; views are tabs at the bottom.
   html: () => [
-    [['New', 'New web page', () => newDocument('html')], SAVE, ['Print', 'Print', () => printDocument()], ['Find', 'Find text', findInDocument], '|',
+    [['New', 'New web page', () => newDocument('html')], SAVE, ['Print', 'Print', () => printDocument()], ['Find', `Find and replace (${MOD}+F)`, () => openFind()], '|',
       ...clipboardButtons(), ...undoButtons(), '|', ['Table', 'Insert a table', insertRichTable], ['Picture', 'Insert a picture from a file', () => insertRichPicture()],
       ['Hyperlink', 'Insert a hyperlink', insertRichLink], ['Line', 'Insert a horizontal line', () => richExec('insertHorizontalRule')],
       barSelect('Insert a symbol', [['', 'Symbol'], ...'© ® ™ € £ ° ± × ÷ « » “ ” – — … • → ¿ ¡'.split(' ')], (v) => { if (v) richExec('insertText', v); docBar.querySelector('[data-id=symbol]').value = ''; }, 'symbol'),
@@ -1471,7 +1462,7 @@ const BARS = {
     ['• List', 'Bulleted list', () => mdPrefix('- ')], ['1. List', 'Numbered list', () => mdPrefix('1. ')], ['☑ Task', 'Task list', () => mdPrefix('- [ ] ')], ['❝ Quote', 'Quote', () => mdPrefix('> ')], '|',
     ['Link', 'Web link', () => mdWrap('[', '](url)')], ['[[ ]]', 'Link to a note', () => mdWrap('[[', ']]')], ['Picture', 'Picture link', () => mdWrap('![', '](picture.png)')],
     ['Table', 'Insert a table', () => mdInsert('\n| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n')],
-    ['Code block', 'Insert a code block', () => mdWrap('\n```\n', '\n```\n')], ['Line', 'Horizontal line', () => mdInsert('\n\n---\n\n')], ['Math', 'Formula', () => mdWrap('$')], diagramMenu()]],
+    ['Code block', 'Insert a code block', () => mdWrap('\n```\n', '\n```\n')], ['Line', 'Horizontal line', () => mdInsert('\n\n---\n\n')], ['Math', 'Formula', () => mdWrap('$')], diagramMenu(), '|', ['Find', `Find and replace (${MOD}+F)`, () => openFind()]]],
   // Notepad: its menus.
   text: () => [[
     barMenu('File', 'File menu', [
@@ -1482,8 +1473,8 @@ const BARS = {
       { label: 'Undo', key: `${MOD}+Z`, run: inEditor(() => editUndo('undo')) }, { label: 'Redo', key: `${MOD}+Shift+Z`, run: inEditor(() => editUndo('redo')) },
       { label: 'Cut', key: `${MOD}+X`, run: inEditor(() => editUndo('cut')) }, { label: 'Copy', key: `${MOD}+C`, run: () => editUndo('copy') },
       { label: 'Paste', key: `${MOD}+V`, run: inEditor(pasteText) }, { label: 'Delete', key: 'Del', run: inEditor(() => editUndo('delete')) },
-      { label: 'Find…', key: `${MOD}+F`, run: inEditor(focusFind) }, { label: 'Find next', key: 'F3', run: inEditor(findNext) },
-      { label: 'Replace…', run: inEditor(focusReplace) }, { label: 'Go to…', key: `${MOD}+G`, run: inEditor(codeGoTo) },
+      { label: 'Find…', key: `${MOD}+F`, run: () => openFind() }, { label: 'Find next', key: 'F3', run: () => findNext() }, { label: 'Find previous', key: 'Shift+F3', run: () => findPrevious() },
+      { label: 'Replace…', key: MOD === 'Cmd' ? 'Cmd+Option+F' : 'Ctrl+H', run: () => openFind(true) }, { label: 'Go to…', key: `${MOD}+G`, run: inEditor(codeGoTo) },
       { label: 'Select all', key: `${MOD}+A`, run: inEditor(() => editor.select()) }, { label: 'Time/Date', key: 'F5', run: inEditor(insertDate) }]),
     barMenu('Format', 'Format menu', () => [
       { label: (wrapOn() ? '✓ ' : '') + 'Word wrap', run: inEditor(() => setWrap(!wrapOn())) },
@@ -1525,7 +1516,7 @@ const BARS = {
   readCode: () => [[
     docEditable && ['Edit', 'Edit this file (Ctrl+E)', () => setViewMode('live')],
     ['Copy all', 'Copy the whole file', copyAll],
-    ['Find', 'Find text', findInDocument], ['Duplicate', 'Duplicate this file', () => duplicateFile()], DEFAULT_APP]],
+    ['Find', `Find and replace (${MOD}+F)`, () => openFind()], ['Duplicate', 'Duplicate this file', () => duplicateFile()], DEFAULT_APP]],
   viewer: () => {
     const v = viewer || {};
     if (TEXT_VIEWERS.includes(docKind) && docEditable) v.edit = () => setViewMode('split');
@@ -1574,7 +1565,7 @@ const textStart = () => [
   viewMode === 'read' ? ['Edit', `Edit this file (${MOD}+E)`, () => setViewMode('split')] : ['Reading', `Back to the reading view (${MOD}+E)`, () => setViewMode('read')],
   SAVE, ['↶', 'Undo (Ctrl+Z)', inEditor(() => editUndo('undo'))], ['↷', 'Redo (Ctrl+Shift+Z)', inEditor(() => editUndo('redo'))], ...clipboardButtons(),
 ];
-const findButtons = () => [['Find', `Find and replace (${MOD}+F)`, inEditor(focusFind)], ['Go to line', `Go to a line number (${MOD}+G)`, inEditor(codeGoTo)]];
+const findButtons = () => [['Find', `Find and replace (${MOD}+F)`, () => openFind()], ['Go to line', `Go to a line number (${MOD}+G)`, inEditor(codeGoTo)]];
 const wrapButton = () => ['Wrap', 'Wrap long lines', inEditor(() => setWrap(!wrapOn())), 'wrap'];
 const outlineMenu = () => barMenu('Outline', 'Go to a function, class or section', () =>
   codeOutline(viewMode === 'split' ? editor.value : contentBox.querySelector('pre.code')?.textContent || '', typeKey(currentFile))
@@ -1796,13 +1787,6 @@ function setWrap(on) {
   editorWrap.classList.toggle('nowrap', !on);
   docBar.querySelector('[data-id=wrap]')?.classList.toggle('on', on);
 }
-function focusFind() {
-  const text = editor.value.slice(editor.selectionStart, editor.selectionEnd), input = document.getElementById('find-input');
-  if (text && !text.includes('\n')) input.value = text;
-  input.focus();
-  input.select();
-}
-function focusReplace() { focusFind(); document.getElementById('replace-input').focus(); }
 async function pasteText() {
   try { replaceText(editor, editor.selectionStart, editor.selectionEnd, await navigator.clipboard.readText()); }
   catch { toast(`Press ${MOD}+V to paste`); }
@@ -1841,7 +1825,7 @@ for (const event of ['input', 'keyup', 'click', 'focus', 'select']) document.get
 document.addEventListener('keydown', (e) => {
   if (viewMode !== 'split' || docKind === 'markdown' || e.altKey || e.shiftKey) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
-  const run = mod ? { f: focusFind, g: codeGoTo }[key] : { f3: findNext, f5: textKind() === 'text' && insertDate }[key];
+  const run = mod ? { g: codeGoTo }[key] : { f5: textKind() === 'text' && insertDate }[key];
   if (run) { e.preventDefault(); run(); }
 });
 
