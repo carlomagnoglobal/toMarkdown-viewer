@@ -50,12 +50,12 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 ### macOS
 ```bash
 # Apple Silicon
-wget https://github.com/carlomagnoglobal/toMarkdown-viewer/releases/download/gui-v0.6.6/toMarkdown.Viewer_0.6.6_aarch64.dmg
-open toMarkdown.Viewer_0.6.6_aarch64.dmg
+wget https://github.com/carlomagnoglobal/toMarkdown-viewer/releases/download/gui-v0.6.7/toMarkdown.Viewer_0.6.7_aarch64.dmg
+open toMarkdown.Viewer_0.6.7_aarch64.dmg
 
 # Intel
-wget https://github.com/carlomagnoglobal/toMarkdown-viewer/releases/download/gui-v0.6.6/toMarkdown.Viewer_0.6.6_x64.dmg
-open toMarkdown.Viewer_0.6.6_x64.dmg
+wget https://github.com/carlomagnoglobal/toMarkdown-viewer/releases/download/gui-v0.6.7/toMarkdown.Viewer_0.6.7_x64.dmg
+open toMarkdown.Viewer_0.6.7_x64.dmg
 ```
 The app is unsigned, so macOS Gatekeeper will block it on first launch. Right-click
 the app in Finder and choose **Open** to bypass this once.
@@ -63,7 +63,7 @@ the app in Finder and choose **Open** to bypass this once.
 ### Windows
 Download and run the installer from the
 [latest release](https://github.com/carlomagnoglobal/toMarkdown-viewer/releases/latest):
-`toMarkdown.Viewer_0.6.6_x64-setup.exe` (or the `.msi`).
+`toMarkdown.Viewer_0.6.7_x64-setup.exe` (or the `.msi`).
 
 ### Linux
 Download from the
@@ -73,7 +73,7 @@ Download from the
 ### With Cargo
 If you use Rust, install it straight from this repository. It needs Rust 1.98+ and compiles for several minutes:
 ```bash
-cargo install --git https://github.com/carlomagnoglobal/toMarkdown-viewer --tag gui-v0.6.6 --locked
+cargo install --git https://github.com/carlomagnoglobal/toMarkdown-viewer --tag gui-v0.6.7 --locked
 ```
 Then start it with `to_markdown_gui`. On Debian and Ubuntu, install these first:
 ```bash
@@ -157,6 +157,7 @@ This updates the version, syncs `package-lock.json`, and prints next steps (revi
 
 | Viewer | toMarkdownMCP |
 |--------|---------------|
+| 0.6.7  | ≥0.1.0        |
 | 0.6.6  | ≥0.1.0        |
 | 0.6.5  | ≥0.1.0        |
 | 0.6.4  | ≥0.1.0        |
