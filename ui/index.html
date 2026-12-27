@@ -575,7 +575,7 @@
     background: var(--bg); color: var(--fg); cursor: pointer; font-size: 13px;
   }
   #prompt-actions button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-  #content input[type="checkbox"] { pointer-events: auto; cursor: pointer; }
+  input.task:not(:disabled) { cursor: pointer; }
   .callout { border: 1px solid var(--border); border-left: 4px solid var(--accent);
              border-radius: 6px; padding: 8px 12px; margin: 10px 0; background: var(--code-bg); }
   .callout-title, .callout summary { font-weight: 600; margin-bottom: 4px; cursor: default; }
@@ -3780,9 +3780,9 @@ editor.addEventListener('paste', (e) => { if (docKind === 'markdown') editorPast
 
 // ---- Click-to-toggle tasks in the reading view ----
 contentBox.addEventListener('click', async (e) => {
-  if (e.target.matches('input[type="checkbox"]') && currentFile) {
+  if (e.target.matches('input.task') && currentFile) {
     e.preventDefault();
-    const boxes = [...contentBox.querySelectorAll('input[type="checkbox"]')];
+    const boxes = [...contentBox.querySelectorAll('input.task')];
     const index = boxes.indexOf(e.target);
     try {
       await invoke('toggle_task', { path: currentFile, index, vaultRoot: currentFolder });
@@ -4183,10 +4183,10 @@ editPreview.addEventListener('scroll', () => syncScroll(editPreview, editor));
 
 // ---- Interactive edit preview: checkboxes + wikilinks ----
 editPreview.addEventListener('click', async (e) => {
-  const box = e.target.closest('input[type="checkbox"]');
+  const box = e.target.closest('input.task');
   if (box) {
     e.preventDefault();
-    const boxes = [...editPreview.querySelectorAll('input[type="checkbox"]')];
+    const boxes = [...editPreview.querySelectorAll('input.task')];
     toggleTaskInEditor(boxes.indexOf(box));
     return;
   }
@@ -4207,23 +4207,11 @@ editPreview.addEventListener('click', async (e) => {
     } catch (err) { showError(String(err)); }
   }
 });
-function toggleTaskInEditor(index) {
-  const lines = editor.value.split('\n');
-  let seen = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const t = lines[i].trimStart();
-    if (/^[-*+] \[.\]/.test(t)) {
-      if (seen === index) {
-        const pos = lines[i].length - t.length + 3;
-        const state = lines[i][pos] === ' ' ? 'x' : ' ';
-        lines[i] = lines[i].slice(0, pos) + state + lines[i].slice(pos + 1);
-        editor.value = lines.join('\n');
-        editor.dispatchEvent(new Event('input'));
-        return;
-      }
-      seen++;
-    }
-  }
+async function toggleTaskInEditor(index) {
+  const text = editor.value, flipped = await invoke('flip_task', { text, index });
+  if (flipped === null || editor.value !== text) return; // changed meanwhile
+  editor.value = flipped;
+  editor.dispatchEvent(new Event('input'));
 }
 
 // ---- Zen & typewriter modes ----
@@ -5127,12 +5115,11 @@ liveDocEl.addEventListener('click', async (e) => {
     }
     return; // external links: default behavior
   }
-  if (e.target.matches('input[type="checkbox"]')) {
+  if (e.target.matches('input.task')) {
     e.preventDefault();
-    const boxes = [...liveDocEl.querySelectorAll('input[type="checkbox"]')];
-    const index = boxes.indexOf(e.target);
-    const flipped = flipTaskInString(liveDoc, index);
-    if (flipped !== null) {
+    const text = liveDoc, index = [...liveDocEl.querySelectorAll('input.task')].indexOf(e.target);
+    const flipped = await invoke('flip_task', { text, index });
+    if (flipped !== null && liveDoc === text) {
       liveDoc = flipped;
       scheduleLiveSave();
       renderLiveDoc();
@@ -5144,24 +5131,6 @@ liveDocEl.addEventListener('click', async (e) => {
   if (block && !activeBlockEl?.contains(e.target)) activateBlock(block);
 });
 bindHoverPreview(liveDocEl);
-
-function flipTaskInString(str, index) {
-  const lines = str.split('\n');
-  let seen = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const t = lines[i].trimStart();
-    if (/^[-*+] \[.\]/.test(t)) {
-      if (seen === index) {
-        const pos = lines[i].length - t.length + 3;
-        const state = lines[i][pos] === ' ' ? 'x' : ' ';
-        lines[i] = lines[i].slice(0, pos) + state + lines[i].slice(pos + 1);
-        return lines.join('\n');
-      }
-      seen++;
-    }
-  }
-  return null;
-}
 
 // ---- Changes made by other programs (CLIs, other editors) ----
 // `baseText` is the file's text the editors started from (or last saved);

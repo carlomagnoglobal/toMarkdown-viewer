@@ -122,20 +122,25 @@ fn mime_for_ext(ext: &str) -> &'static str {
 /// `<mark>` outside fenced code blocks; also extracts `$math$` into
 /// placeholder tags the frontend renders with vendored KaTeX.
 fn apply_inline_syntax(md: &str) -> String {
+    inline_syntax_lines(md).into_iter().map(|(_, line)| line).collect::<Vec<_>>().join("\n")
+}
+
+/// Each line with the number of the line it comes from.
+fn inline_syntax_lines(md: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     let mut fence: Option<(char, usize)> = None; // its sign, and how many
     let mut in_comment = false;
     let mut math_block: Option<Vec<String>> = None;
-    for line in md.lines() {
+    for (n, line) in md.lines().enumerate() {
         let trimmed = line.trim_start();
         // Multi-line display math: standalone $$ lines delimit a block.
         if let Some(buf) = &mut math_block {
             if trimmed == "$$" {
                 let tex = buf.join("\n");
-                out.push(format!(
+                out.push((n, format!(
                     "<div class=\"math-block\" data-tex=\"{}\"></div>",
                     percent_encode(&escape_html(&tex))
-                ));
+                )));
                 math_block = None;
             } else {
                 buf.push(line.to_string());
@@ -155,21 +160,22 @@ fn apply_inline_syntax(md: &str) -> String {
                 Some((s, n)) if s == sign && count >= n && trimmed[count..].trim().is_empty() => fence = None,
                 _ => {}
             }
-            out.push(line.to_string());
+            out.push((n, line.to_string()));
             continue;
         }
         if fence.is_some() {
-            out.push(line.to_string());
+            out.push((n, line.to_string()));
             continue;
         }
-        out.push(transform_inline_line(line, &mut in_comment));
+        out.push((n, transform_inline_line(line, &mut in_comment)));
     }
     // Unterminated $$ block degrades to literal lines.
     if let Some(buf) = math_block {
-        out.push("$$".to_string());
-        out.extend(buf);
+        let from = md.lines().count() - buf.len();
+        out.push((from - 1, "$$".to_string()));
+        out.extend(buf.into_iter().enumerate().map(|(i, line)| (from + i, line)));
     }
-    out.join("\n")
+    out
 }
 
 fn transform_inline_line(line: &str, in_comment: &mut bool) -> String {
@@ -535,7 +541,8 @@ fn transclude_note(link: &wikilink::WikiLink, opts: &RenderOpts, depth: usize) -
     let (_, body) = to_markdown_mcp::obsidian::frontmatter::split(&content);
     let section = note_section(body, link.heading.as_deref());
     let inner_opts = RenderOpts { file_dir: abs.parent(), vault_root: Some(root) };
-    let inner = render_note(&section, &inner_opts, depth + 1);
+    // These tasks are in another file than the one shown.
+    let inner = render_note(&section, &inner_opts, depth + 1).replace(TASK, "<input type=\"checkbox\" disabled");
     let title = link.heading.as_ref().map(|h| format!("{} › {}", link.target, h)).unwrap_or_else(|| link.target.clone());
     Some(format!(
         "<div class=\"transclusion\"><div class=\"trans-title\"><a href=\"wikilink:{}\">{}</a></div><div class=\"trans-body\">{}</div></div>",
@@ -552,13 +559,38 @@ fn highlight_code(code: &str, lang: &str) -> String {
     format!("<pre class=\"code\"><code>{}</code></pre>", syntax::highlight(code, syntax))
 }
 
+const MARKDOWN: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH).union(Options::ENABLE_TASKLISTS).union(Options::ENABLE_FOOTNOTES);
+
+/// A task's box. It can only be clicked where its note is shown and can be
+/// changed (see `enable_tasks`).
+const TASK: &str = "<input type=\"checkbox\" class=\"task\" disabled";
+
+fn enable_tasks(html: String) -> String {
+    html.replace(TASK, TASK.trim_end_matches(" disabled"))
+}
+
+/// The note with its nth task ticked, or not any more. The tasks are those
+/// that are rendered as such: not the examples in code, for instance.
+pub fn flip_task(note: &str, index: usize) -> Option<String> {
+    let body = to_markdown_mcp::obsidian::frontmatter::split(note).1;
+    let start = note.len() - body.len();
+    let lines = inline_syntax_lines(body);
+    let text = lines.iter().map(|(_, line)| line.as_str()).collect::<Vec<_>>().join("\n");
+    let (_, range) = Parser::new_ext(&text, MARKDOWN).into_offset_iter().filter(|(e, _)| matches!(e, Event::TaskListMarker(_))).nth(index)?;
+    // A formula of several lines is one item of `lines`, with line breaks in it.
+    let mut end = 0;
+    let line = lines.iter().find(|(_, line)| {
+        end += line.len() + 1;
+        end > range.start
+    })?.0;
+    let from = start + body.split_inclusive('\n').take(line).map(str::len).sum::<usize>();
+    let mark = from + ["[ ]", "[x]", "[X]"].iter().filter_map(|m| note[from..].lines().next()?.find(m)).min()? + 1;
+    let state = if note[mark..].starts_with(' ') { "x" } else { " " };
+    Some(format!("{}{state}{}", &note[..mark], &note[mark + 1..]))
+}
+
 fn md_to_html(md: &str) -> String {
-    let mut options = Options::empty();
-    options.insert(Options::ENABLE_TABLES);
-    options.insert(Options::ENABLE_STRIKETHROUGH);
-    options.insert(Options::ENABLE_TASKLISTS);
-    options.insert(Options::ENABLE_FOOTNOTES);
-    let parser = Parser::new_ext(md, options);
+    let parser = Parser::new_ext(md, MARKDOWN);
 
     let mut out = String::with_capacity(md.len() * 2);
     let mut events: Vec<Event> = Vec::new();
@@ -588,6 +620,7 @@ fn md_to_html(md: &str) -> String {
                 };
                 events.push(Event::Html(html.into()));
             }
+            Event::TaskListMarker(done) => events.push(Event::InlineHtml(format!("{TASK}{}>\n", if done { " checked" } else { "" }).into())),
             e => {
                 if code_lang.is_none() {
                     events.push(e);
@@ -782,9 +815,9 @@ pub fn render_document(md: &str, opts: &RenderOpts) -> String {
         (Some(yaml), body) => format!(
             "<pre class=\"properties\">{}</pre>\n{}",
             crate::syntax::escape_html(yaml.trim()),
-            render_note(body, opts, 0)
+            enable_tasks(render_note(body, opts, 0))
         ),
-        _ => render_note(md, opts, 0),
+        _ => enable_tasks(render_note(md, opts, 0)),
     }
 }
 
@@ -826,7 +859,7 @@ pub fn render_block_cached(text: &str, opts: &RenderOpts) -> String {
             return html;
         }
     }
-    let html = render_note(text, opts, 0);
+    let html = enable_tasks(render_note(text, opts, 0));
     let mut c = RENDER_CACHE.lock().unwrap();
     if c.0.len() > 4096 {
         c.0.clear(); // crude bound; blocks are small
@@ -838,6 +871,20 @@ pub fn render_block_cached(text: &str, opts: &RenderOpts) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_box_that_is_clicked_is_the_task_that_changes() {
+        let note = "---\na: b\n---\n```\n- [ ] code\n```\n\n%% - [ ] hidden %%\n\n$$\nx\ny\n$$\n\n1. [ ] one\r\n2. [x] two [ ]\n\n> [!note] T\n> - [ ] three\n\n> - [X] four\n\n* a\n  + [ ] five\n- [/] no task\n";
+        let html = render_document(note, &RenderOpts::PLAIN);
+        assert_eq!(html.matches("class=\"task\">").count() + html.matches("class=\"task\" checked>").count(), 5, "{html}");
+        assert!(!html.contains("disabled"));
+        for (i, (was, is)) in [("1. [ ] one\r\n", "1. [x] one\r\n"), ("2. [x] two [ ]", "2. [ ] two [ ]"), ("> - [ ] three", "> - [x] three"), ("> - [X] four", "> - [ ] four"), ("+ [ ] five", "+ [x] five")].iter().enumerate() {
+            assert_eq!(flip_task(note, i).unwrap(), note.replace(was, is));
+        }
+        assert_eq!(flip_task(note, 5), None);
+        // Elsewhere, as in a canvas, they cannot be clicked.
+        assert!(render_note("- [ ] a", &RenderOpts::PLAIN, 0).contains("disabled"));
+    }
 
     #[test]
     fn highlights_comments_marks_and_math() {

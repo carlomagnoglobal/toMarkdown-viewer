@@ -1216,33 +1216,14 @@ fn syntax_css() -> String {
 #[tauri::command]
 fn toggle_task(path: String, index: usize, vault_root: Option<String>) -> Result<(), String> {
     let content = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let mut seen = 0usize;
-    let mut lines: Vec<String> = content.lines().map(String::from).collect();
-    let mut found = false;
-    for line in lines.iter_mut() {
-        let trimmed = line.trim_start();
-        let is_task = (trimmed.starts_with("- [") || trimmed.starts_with("* [") || trimmed.starts_with("+ ["))
-            && trimmed.as_bytes().get(4) == Some(&b']');
-        if is_task {
-            if seen == index {
-                let state = trimmed.as_bytes()[3] as char;
-                let new_state = if state == ' ' { 'x' } else { ' ' };
-                let pos = line.len() - trimmed.len() + 3;
-                line.replace_range(pos..pos + 1, &new_state.to_string());
-                found = true;
-                break;
-            }
-            seen += 1;
-        }
-    }
-    if !found {
-        return Err(format!("No task #{} in {}", index, path));
-    }
-    let mut out = lines.join("\n");
-    if content.ends_with('\n') {
-        out.push('\n');
-    }
+    let out = render::flip_task(&content, index).ok_or_else(|| format!("No task #{index} in {path}"))?;
     save_file(path, out, vault_root)
+}
+
+/// The same for a text that is being edited.
+#[tauri::command]
+fn flip_task(text: String, index: usize) -> Option<String> {
+    render::flip_task(&text, index)
 }
 
 /// Create a note (optionally from a template / as today's daily note) and
@@ -2717,7 +2698,7 @@ fn main() {
             watch_tree, watch_file, export_html, read_text_file,
             note_info, vault_overview, vault_search, vault_tasks,
             resolve_wikilink, resolve_link, graph_data, tag_graph, property_graph, token_graph, quick_list, wikilink_complete,
-            read_source, save_file, render_markdown, toggle_task,
+            read_source, save_file, render_markdown, toggle_task, flip_task,
             create_note, rename_note, set_frontmatter, paste_image, store_attachment, store_url_attachment, tag_list,
             scan_external_links, localize_link,
             related_notes, semantic_search, set_api_key, ai_action, syntax_css,
