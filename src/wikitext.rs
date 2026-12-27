@@ -119,7 +119,7 @@ fn plain(s: &str) -> String {
 
 fn attr(s: &str) -> String { esc(&plain(s)) }
 
-fn encode(s: &str) -> String {
+pub fn encode(s: &str) -> String {
     plain(s).replace("&amp;", "&").bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_./".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 

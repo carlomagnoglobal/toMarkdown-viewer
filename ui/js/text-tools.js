@@ -261,7 +261,7 @@ function codeOutline(text, ext) {
     // Lines ending in ";" are declarations, except where that is the syntax.
     if (kind === 'code' && /;\s*$/.test(line) && !line.includes('{')) return;
     if (line.length < 500 && !/^\s*(?:\/\/|\*|#(?!!)|--)/.test(line) && patterns.some(p => p.test(line)))
-      found.push({ line: i + 1, label: line.trim().replace(/\s*[{(:]?\s*$/, '').slice(0, 90) });
+      found.push({ line: i + 1, label: (kind === 'latex' && line.match(/\\[a-zA-Z]+\*?\s*(?:\{(?:[^{}]|\{[^{}]*\})*\})?/)?.[0] || line).trim().replace(/\s*[{(:]?\s*$/, '').slice(0, 90) });
   });
   return found;
 }

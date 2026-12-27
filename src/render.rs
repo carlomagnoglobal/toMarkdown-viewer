@@ -803,6 +803,37 @@ pub fn render_wiki(source: &str, title: &str, opts: &RenderOpts) -> String {
     })
 }
 
+/// The text of a file that a LaTeX document names. Only from its folder or the
+/// vault: a document from elsewhere must not show other files as its own.
+fn latex_part(name: &str, opts: &RenderOpts) -> Option<String> {
+    let dir = opts.file_dir?;
+    let path = dir.join(name).canonicalize().ok()?;
+    let inside = [Some(dir), opts.vault_root].into_iter().flatten().filter_map(|d| d.canonicalize().ok()).any(|d| path.starts_with(d));
+    if !inside || !path.is_file() || path.metadata().ok()?.len() > 8 << 20 { return None; }
+    Some(String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned())
+}
+
+/// A LaTeX document or a bibliography as a page; None if it has only definitions.
+pub fn render_latex(source: &str, path: &Path, opts: &RenderOpts) -> Option<String> {
+    let picture = |name: &str| {
+        let path = resolve_media(name, opts)?;
+        let ext = path.extension()?.to_string_lossy().to_lowercase();
+        IMAGE_EXTS.contains(&ext.as_str()).then(|| resolve_src(&path.to_string_lossy(), opts)).filter(|src| src.starts_with("data:"))
+    };
+    let files = crate::latex::Files { picture: &picture, text: &|name| latex_part(name, opts) };
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("bib")) { return Some(crate::latex::bibliography_to_html(source, &files)); }
+    crate::latex::to_html(source, &files)
+}
+
+pub fn latex_references(source: &str, opts: &RenderOpts) -> Vec<(String, String)> {
+    let named = |mark: &str| source.split(mark).skip(1).filter_map(|r| r.split_once('{')?.1.split_once('}')).flat_map(|(n, _)| n.split(',')).map(|n| n.trim().trim_end_matches(".bib")).collect::<Vec<_>>();
+    let mut files = named("\\bibliography");
+    files.extend(named("\\addbibresource"));
+    let mut seen = std::collections::HashSet::new();
+    files.iter().filter(|f| seen.insert(f.to_string())).filter_map(|f| latex_part(&format!("{f}.bib"), opts)).flat_map(|t| crate::bibtex::parse(&t).entries)
+        .map(|e| { let title = e.get("title").unwrap_or_default().replace(['{', '}'], ""); (e.key, title) }).take(5000).collect()
+}
+
 /// Full pipeline: Obsidian inline syntax → callouts → wikilinks/embeds →
 /// Markdown → HTML with highlighted code → local media inlined.
 pub fn render_note(md: &str, opts: &RenderOpts, depth: usize) -> String {

@@ -262,7 +262,7 @@ fn rar5_is_cut_off(file: &mut std::fs::File, size: u64) -> std::io::Result<bool>
 }
 
 /// Run a program, stopping it after `limit`. Tells whether it succeeded.
-fn run(command: &mut Command, limit: Duration) -> Result<bool, String> {
+pub fn run(command: &mut Command, limit: Duration) -> Result<bool, String> {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     // Its own group: some of these are scripts, whose children must stop too.
     #[cfg(unix)]
@@ -296,10 +296,10 @@ pub fn convert(mut command: Command, output: &Path, limit: Duration) -> Result<V
 }
 
 /// A new private folder, removed with its contents when dropped.
-struct WorkDir(PathBuf);
+pub struct WorkDir(pub PathBuf);
 
 impl WorkDir {
-    fn new() -> Result<Self, String> {
+    pub fn new() -> Result<Self, String> {
         let dir = std::env::temp_dir().join(format!("tomarkdown-{}", uuid::Uuid::new_v4()));
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
@@ -356,30 +356,6 @@ pub fn dvi_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
     // Pictures are looked up next to the document.
     command.current_dir(path.parent().unwrap_or(Path::new("."))).arg("-q").arg("-o").arg(&output).arg(path);
     convert(command, &output, Duration::from_secs(120))
-}
-
-/// Typeset a LaTeX document.
-pub fn latex_to_pdf(path: &Path) -> Result<Vec<u8>, String> {
-    let latex = installed(&["pdflatex", "pdflatex.exe", "/Library/TeX/texbin/pdflatex"])
-        .ok_or("Showing LaTeX as PDF needs pdflatex (on Ubuntu: sudo apt install texlive-latex-recommended texlive-fonts-recommended cm-super), which is not installed")?;
-    let work = WorkDir::new()?;
-    // Twice: the second run fills in references and the contents.
-    for _ in 0..2 {
-        let mut command = Command::new(&latex);
-        command
-            .current_dir(path.parent().unwrap_or(Path::new(".")))
-            .args(["-no-shell-escape", "-interaction=nonstopmode", "-jobname=document"])
-            .arg(format!("-output-directory={}", work.0.display()))
-            .arg(path);
-        run(&mut command, Duration::from_secs(60))?;
-    }
-    // Documents with mistakes still give a PDF, only with some parts missing.
-    std::fs::read(work.0.join("document.pdf")).map_err(|_| {
-        let log = std::fs::read(work.0.join("document.log")).unwrap_or_default();
-        let log = String::from_utf8_lossy(&log);
-        let reason = log.lines().find(|l| l.starts_with('!')).unwrap_or("only complete documents can be shown as PDF");
-        format!("LaTeX: {}", reason.trim_start_matches("! "))
-    })
 }
 
 /// Word documents and templates, old and new, through LibreOffice.

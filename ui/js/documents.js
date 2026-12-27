@@ -11,7 +11,7 @@ const htmlTabs = document.getElementById('html-tabs');
 
 // ---- File types: how each extension opens ----
 const BEHAVIORS = {
-  auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX',
+  auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX source', tex: 'LaTeX page',
   wiki: 'Wiki page (MediaWiki)', html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', slides: 'Presentation', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'Table of text (CSV, JSON Lines)',
   table: 'Spreadsheet or database', zip: 'Archive, package or program', data: 'Binary data (tree)', notebook: 'Notebook', media: 'Video or audio', playlist: 'Playlist', subtitle: 'Subtitles',
   diagram: 'Diagram, map, 3D model or sheet music', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', science: 'Scientific data', mail: 'E-mail', calendar: 'Calendar', contacts: 'Contacts', hex: 'Binary (hex)', external: 'Default app of the system',
@@ -26,7 +26,7 @@ const KNOWN_TYPES = {
     + 'sh bash zsh fish ps1 bat cmd sql pkb pks pls json jsonc yaml yml toml ini cfg conf env properties css scss less vue svelte '
     + 'gradle groovy cmake makefile dockerfile jenkinsfile tf proto graphql vb vbs asm diff patch ly abap ahk apex au3 forth hx m4 rexx vala wren astro ejs hbs handlebars liquid mustache pug ion ron json5 jsonld').split(' '),
   xml: ['xml', 'xsd', 'xsl', 'xslt', 'rss', 'atom', 'wsdl', 'plist', 'xaml', 'csproj', 'pom'],
-  latex: ['tex', 'cls', 'sty', 'bib', 'bst', 'ltx', 'dtx'],
+  tex: ['tex', 'ltx', 'latex', 'bib'], latex: ['cls', 'sty', 'bst', 'dtx'],
   diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'gpx', 'kml', 'kmz', 'gml', 'wkt', 'stl', 'obj', 'gltf', 'glb', 'dae', 'fbx', '3ds', '3mf', 'ply', 'gcode', 'step', 'stp', 'iges', 'igs', 'dxf', 'abc', 'musicxml', 'mxl'],
   html: ['html', 'htm', 'xhtml', 'mht', 'mhtm', 'mhtml'], rtf: ['rtf'], word: ['doc', 'docx', 'docm', 'dot', 'dotx', 'dotm', 'odt', 'ott'],
   slides: ['ppt', 'pptx', 'pptm', 'pps', 'ppsx', 'ppsm', 'pot', 'potx', 'potm', 'odp', 'otp', 'fodp', 'key'],
@@ -46,6 +46,7 @@ function textKind() {
   if (TEXT_VIEWERS.includes(docKind)) return 'text';
   if (docKind !== 'code') return null;
   let type = docBehavior === 'auto' ? knownType(typeKey(currentFile)) : docBehavior;
+  if (type === 'tex') type = 'latex'; // a file with only definitions has no page
   if (docIsXml && !TEXT_KINDS.includes(type)) type = 'xml'; // such as the text layer of a DjVu file
   return TEXT_KINDS.includes(type) ? type : 'code';
 }
@@ -64,7 +65,7 @@ function behaviorFor(path) {
 }
 // A .txt file can hold several formats. The app looks at its text; what the
 // user chose for a file goes first.
-const TEXT_FORMATS = { text: 'Plain text', markdown: 'Markdown', wiki: 'Wiki page', csv: 'Table (CSV, TSV)' };
+const TEXT_FORMATS = { text: 'Plain text', markdown: 'Markdown', wiki: 'Wiki page', tex: 'LaTeX', csv: 'Table (CSV, TSV)' };
 const isTxt = (path) => ['txt', 'text'].includes(typeKey(path));
 function textFormats() { try { return JSON.parse(localStorage.getItem('textFormats') || '{}'); } catch { return {}; } }
 function formatSelect() {
@@ -140,6 +141,7 @@ const NEW_FILES = {
   txt: ['New text document name', ''],
   xml: ['New XML document name', '<?xml version="1.0" encoding="UTF-8"?>\n<root>\n</root>\n'],
   rtf: ['New rich text document name', '{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fswiss\\fcharset0 Arial;}}\n\\pard\\par\n}'],
+  tex: ['New LaTeX document name', '\\documentclass{article}\n\\usepackage[utf8]{inputenc}\n\\usepackage{amsmath}\n\\usepackage{graphicx}\n\n\\title{Title}\n\\author{Author}\n\\date{\\today}\n\n\\begin{document}\n\\maketitle\n\n\\section{Introduction}\n\n\n\\end{document}\n'],
   html: ['New web page name', '<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>New page</title>\n</head>\n<body>\n<p><br></p>\n</body>\n</html>\n'],
 };
 async function newDocument(ext, dir) {
@@ -615,6 +617,7 @@ async function openViewer(kind, path) {
   try {
     const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, slides: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openArchive, data: openData, media: openMedia, playlist: openPlaylist, subtitle: openSubtitles, font: openFont, science: openScience, mail: openMail, calendar: openCalendar, contacts: openContacts }[kind];
     await open(path, mine, current, kind);
+    if (kind === 'latexpdf') await readTexProblems(path);
     if (current() && ['ebook', 'comic'].includes(kind) && (mine.incomplete || await invoke('is_cut_off', { path })) && current()) {
       const warning = document.createElement('div');
       warning.className = 'incomplete-warning';
@@ -633,6 +636,7 @@ async function openViewer(kind, path) {
     }
     if (current()) renderDocBar();
   } catch (e) {
+    if (kind === 'latexpdf') await readTexProblems(path);
     const rest = !/not installed|password/.test(e) && (kind === 'slides' || typeKey(path) === 'numbers') ? await invoke('slides_rest', { path }).catch(() => null) : null;
     // Not for formats that are text themselves, or when a program is missing.
     const text = ['pdf', 'postscript', 'latexpdf', 'html', ...TEXT_VIEWERS].includes(kind) || typeKey(path) === 'fb2' || /^This (FITS|CDL) /.test(e?.message) && !/^This FITS file is damaged or incomplete\.$/.test(e.message) || rest?.text || rest?.preview.length || /not installed|password/.test(e) ? ''
@@ -1527,14 +1531,21 @@ const BARS = {
     ['Comment', 'Insert a comment, or make the selection one', inEditor(() => mdWrap('<!-- ', ' -->'))], ['CDATA', 'Insert a CDATA section', inEditor(() => mdWrap('<![CDATA[', ']]>'))], '|',
     ['Format', 'Indent the whole document', inEditor(xmlFormat)], ['Check', 'Look for mistakes', xmlCheck],
     ...(viewMode === 'read' ? ['|', ['Expand all', 'Open every branch', () => xmlExpand(true)], ['Collapse all', 'Close every branch', () => xmlExpand(false)]] : ['|', wrapButton()])]],
-  latex: () => [[
-    ...textStart(), '|',
-    barSelect('Insert a heading', [['', 'Section'], ['chapter', 'Chapter'], ['section', 'Section'], ['subsection', 'Subsection'], ['subsubsection', 'Subsubsection'], ['paragraph', 'Paragraph']], (v) => { if (v) inEditor(() => mdWrap(`\\${v}{`, '}'))(); }),
-    ['<b>B</b>', 'Bold', inEditor(() => mdWrap('\\textbf{', '}'))], ['<i>I</i>', 'Italic', inEditor(() => mdWrap('\\textit{', '}'))], ['<u>U</u>', 'Underline', inEditor(() => mdWrap('\\underline{', '}'))], '|',
-    ['$x$', 'Formula in the text', inEditor(() => mdWrap('$'))], ['∑', 'Formula on its own line', inEditor(() => mdWrap('\\[\n  ', '\n\\]'))],
-    barMenu('Insert', 'Insert a block', () => LATEX_BLOCKS.map(([label, before, after]) => ({ label, run: inEditor(() => mdWrap(before, after)) }))),
-    ['%', 'Comment or uncomment lines', inEditor(codeComment)], '|', outlineMenu(), ...findButtons(), wrapButton(),
-    ...(['tex', 'ltx', 'dtx'].includes(typeKey(currentFile)) ? ['|', ['View as PDF', 'Typeset the document and show it', () => openAs('latexpdf')]] : [])]],
+  latex: () => {
+    const bib = typeKey(currentFile) === 'bib';
+    const run = docKind === 'tex' ? wikiEdit : inEditor, wrap = (a, b) => run(() => mdWrap(a, b));
+    const end = [['%', 'Comment or uncomment lines', run(codeComment)], '|', ...(viewMode === 'split' || docKind !== 'tex' ? [outlineMenu()] : []), ...findButtons(), wrapButton()];
+    if (bib) return [[...textStart(), '|', barMenu('Insert', 'Insert a reference', () => BIB_ENTRIES.map(([label, before, after]) => ({ label, run: inEditor(() => mdWrap(before, after)) }))), ...end]];
+    return [[['New', 'New LaTeX document', () => newDocument('tex')], ...textStart(), '|',
+      barSelect('Insert a heading', [['', 'Section'], ['chapter', 'Chapter'], ['section', 'Section'], ['subsection', 'Subsection'], ['subsubsection', 'Subsubsection'], ['paragraph', 'Paragraph']], (v) => { docBar.querySelector('[data-id=heading]').value = ''; if (v) wrap(`\\${v}{`, '}')(); }, 'heading'),
+      ['<b>B</b>', `Bold (${MOD}+B)`, wrap('\\textbf{', '}')], ['<i>I</i>', `Italic (${MOD}+I)`, wrap('\\textit{', '}')], ['<u>U</u>', 'Underline', wrap('\\underline{', '}')], ['<code>&lt;/&gt;</code>', 'Code in the text', wrap('\\texttt{', '}')], '|',
+      ['• List', 'Bulleted list', run(() => texList('itemize'))], ['1. List', 'Numbered list', run(() => texList('enumerate'))], ['❝ Quote', 'Quote', wrap('\\begin{quote}\n', '\n\\end{quote}')], '|',
+      ['$x$', 'Formula in the text', wrap('$')], ['∑', 'Formula on its own line', wrap('\\[\n  ', '\n\\]')],
+      barMenu('Symbols', 'Insert a part of a formula', () => TEX_SYMBOLS.map(([label, items]) => ({ label, submenu: items.split(' ').map(s => { const [shown, code] = s.split('='); return { label: `${shown}   \\${code}`, run: run(() => mdInsert(code.endsWith('}') ? '\\' + code : `\\${code} `)) }; }) }))),
+      barMenu('Insert', 'Insert a block', () => LATEX_BLOCKS.map(([label, before, after]) => ({ label, run: wrap(before, after) }))), ...end, '|',
+      ['Check', 'Look for what is not closed, and for labels that are missing', inEditor(texCheck)],
+      ...(textKind() === 'latex' && ['tex', 'ltx', 'dtx'].includes(typeKey(currentFile)) ? [['View as PDF', 'Typeset the document and show it', () => openAs('latexpdf')]] : [])]];
+  },
   code: () => [[
     languageLabel(), ...textStart(), '|', outlineMenu(), ...findButtons(), '|',
     ['⇤', 'Outdent lines (Shift+Tab)', inEditor(codeOutdent)], ['⇥', 'Indent lines', inEditor(() => codeLines(l => l && codeIndent() + l))],
@@ -1552,7 +1563,7 @@ const BARS = {
   viewer: () => {
     const v = viewer || {};
     if (TEXT_VIEWERS.includes(docKind) && docEditable) v.edit = () => setViewMode('split');
-    const items = v.edit ? [['Edit', `Edit the text (${MOD}+E)`, v.edit], '|'] : docKind === 'latexpdf' ? [['Back to source', 'Show the LaTeX source', () => openFile(currentFile, false)], '|'] : [];
+    const items = v.edit ? [['Edit', `Edit the text (${MOD}+E)`, v.edit], '|'] : docKind === 'latexpdf' ? [['⟳ Typeset', 'Make the PDF again, with the last changes', () => openAs('latexpdf')], ...(texProblems.length ? [barMenu(`Problems (${texProblems.length})`, 'What TeX reported', () => texProblems.map(p => ({ label: (p.line ? `Line ${p.line}: ` : '') + p.text.slice(0, 110), run: () => goToTexProblem(p) })))] : []), '|'] : [];
     if (v.go) {
       const input = document.createElement('input');
       input.className = 'page-input';
@@ -1599,8 +1610,10 @@ const textStart = () => [
 ];
 const findButtons = () => [['Find', `Find and replace (${MOD}+F)`, () => openFind()], ['Go to line', `Go to a line number (${MOD}+G)`, inEditor(codeGoTo)]];
 const wrapButton = () => ['Wrap', 'Wrap long lines', inEditor(() => setWrap(!wrapOn())), 'wrap'];
+// A .txt file can hold LaTeX.
+const sourceType = () => docKind === 'tex' && isTxt(currentFile) ? 'tex' : typeKey(currentFile);
 const outlineMenu = () => barMenu('Outline', 'Go to a function, class or section', () =>
-  codeOutline(viewMode === 'split' ? editor.value : contentBox.querySelector('pre.code')?.textContent || '', typeKey(currentFile))
+  codeOutline(viewMode === 'split' ? editor.value : contentBox.querySelector('pre.code')?.textContent || '', sourceType())
     .slice(0, 500).map(({ line, label }) => ({ label, key: String(line), run: () => goToLine(line) })));
 function languageLabel() {
   const el = document.createElement('span');
@@ -1614,16 +1627,41 @@ const LATEX_BLOCKS = [
   ['Table', '\\begin{table}[ht]\n  \\centering\n  \\begin{tabular}{l|l}\n    ', ' & \\\\\n    \\hline\n    & \\\\\n  \\end{tabular}\n  \\caption{}\n\\end{table}\n'],
   ['Figure', '\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.8\\textwidth]{', '}\n  \\caption{}\n\\end{figure}\n'],
   ['Citation', '\\cite{', '}'], ['Label', '\\label{', '}'], ['Reference', '\\ref{', '}'], ['Footnote', '\\footnote{', '}'], ['Link', '\\url{', '}'],
+  ['Aligned equations', '\\begin{align}\n  ', ' &= \\\\\n    &= \n\\end{align}\n'], ['Matrix', '\\begin{pmatrix}\n  ', ' & \\\\\n   & \n\\end{pmatrix}'],
+  ['Code block', '\\begin{verbatim}\n', '\n\\end{verbatim}\n'], ['Theorem', '\\begin{theorem}\n  ', '\n\\end{theorem}\n'], ['Proof', '\\begin{proof}\n  ', '\n\\end{proof}\n'],
+  ['Command of your own', '\\newcommand{\\', '}[1]{#1}\n'], ['Another file', '\\input{', '}'], ['Table of contents', '\\tableofcontents\n', ''],
+  ['Bibliography', '\\bibliographystyle{plain}\n\\bibliography{', '}\n'],
 ];
+const BIB_ENTRIES = [
+  ['Article', '@article{', ',\n  author  = {},\n  title   = {},\n  journal = {},\n  year    = {},\n  volume  = {},\n  pages   = {},\n}\n'],
+  ['Book', '@book{', ',\n  author    = {},\n  title     = {},\n  publisher = {},\n  year      = {},\n}\n'],
+  ['Conference paper', '@inproceedings{', ',\n  author    = {},\n  title     = {},\n  booktitle = {},\n  year      = {},\n  pages     = {},\n}\n'],
+  ['Thesis', '@phdthesis{', ',\n  author = {},\n  title  = {},\n  school = {},\n  year   = {},\n}\n'],
+  ['Web page', '@misc{', ',\n  author = {},\n  title  = {},\n  url    = {},\n  year   = {},\n  note   = {},\n}\n'],
+];
+const TEX_SYMBOLS = [
+  ['Structures', 'a/b=frac{}{} √=sqrt{} ∑=sum_{}^{} ∏=prod_{}^{} ∫=int_{}^{} lim=lim_{} x̂=hat{} x⃗=vec{} x̄=overline{} (ⁿₖ)=binom{}{} ℝ=mathbb{R}'],
+  ['Greek', 'α=alpha β=beta γ=gamma δ=delta ε=varepsilon ζ=zeta η=eta θ=theta κ=kappa λ=lambda μ=mu ν=nu ξ=xi π=pi ρ=rho σ=sigma τ=tau φ=varphi χ=chi ψ=psi ω=omega Γ=Gamma Δ=Delta Θ=Theta Λ=Lambda Π=Pi Σ=Sigma Φ=Phi Ψ=Psi Ω=Omega'],
+  ['Relations', '≤=leq ≥=geq ≠=neq ≈=approx ≡=equiv ∼=sim ∝=propto ∈=in ∉=notin ⊂=subset ⊆=subseteq'],
+  ['Operators', '±=pm ×=times ·=cdot ÷=div ∪=cup ∩=cap ∂=partial ∇=nabla ∞=infty ∀=forall ∃=exists ¬=neg ∧=wedge ∨=vee'],
+  ['Arrows', '→=rightarrow ←=leftarrow ⇒=Rightarrow ⇔=Leftrightarrow ↦=mapsto ↑=uparrow ↓=downarrow'],
+];
+// Puts the lines in a list, or takes them out of it.
+const texList = (name) => mapLines(editor, lines => {
+  if (lines.length > 2 && /^\s*\\begin\{(itemize|enumerate)\}/.test(lines[0]) && /^\s*\\end\{(itemize|enumerate)\}/.test(lines.at(-1)))
+    return lines[0].includes(name) ? lines.slice(1, -1).map(l => l.replace(/^\s*\\item ?/, '')) : [lines[0].replace(/itemize|enumerate/, name), ...lines.slice(1, -1), lines.at(-1).replace(/itemize|enumerate/, name)];
+  return [`\\begin{${name}}`, ...lines.filter((l, i) => l.trim() || lines.length === 1).map(l => '  \\item ' + l.trim()), `\\end{${name}}`];
+});
 const openAs = (behavior) => { openOnceAs.set(currentFile, behavior); return openFile(currentFile, false); };
 function renderDocBar() {
   let bar = null;
   if (!currentFile) bar = null;
   else if (viewMode === 'rich') bar = docKind;
   else if (viewMode === 'live') bar = 'markdown';
-  else if (viewMode === 'split') bar = textKind() || (['markdown', 'wiki'].includes(docKind) ? docKind : 'code');
+  else if (viewMode === 'split') bar = textKind() || (docKind === 'tex' ? 'latex' : ['markdown', 'wiki'].includes(docKind) ? docKind : 'code');
   else if (docKind === 'html') bar = 'preview';
   else if (docKind === 'wiki') bar = docEditable ? 'wiki' : 'readCode';
+  else if (docKind === 'tex') bar = docEditable ? 'latex' : 'readCode';
   else if (VIEWER_KINDS.includes(docKind)) bar = 'viewer';
   else if (docKind === 'image' && typeKey(currentFile) === 'svg') bar = 'picture';
   else if (docKind === 'code' && docEditable) bar = textKind();
@@ -1635,14 +1673,15 @@ function renderDocBar() {
   docBar.replaceChildren(...(bar ? BARS[bar]().map(barRow) : []));
   if (bar && isTxt(currentFile) && docKind !== 'hex') docBar.lastChild.append(formatSelect());
   const views = !currentFile ? null : DOC_VIEWS[docKind] ? DOC_VIEWS[docKind] : textKind() === 'xml' ? DOC_VIEWS.xml : null;
+  const shown = docKind === 'latexpdf' ? 'pdf' : viewMode;
   htmlTabs.hidden = !views;
-  htmlTabs.replaceChildren(...(views || []).map(([mode, label, title]) => {
+  htmlTabs.replaceChildren(...(views || []).filter(v => v[0] !== 'pdf' || typeKey(currentFile) !== 'bib').map(([mode, label, title]) => {
     const b = document.createElement('button');
     b.dataset.mode = mode;
     b.textContent = label;
     b.title = title;
-    b.classList.toggle('active', mode === viewMode);
-    b.disabled = mode !== 'read' && !docEditable;
+    b.classList.toggle('active', mode === shown);
+    b.disabled = !['read', 'pdf'].includes(mode) && !docEditable && docKind !== 'latexpdf';
     return b;
   }));
   editorWrap.classList.toggle('nowrap', viewMode === 'split' && docKind !== 'markdown' && !wrapOn());
@@ -1651,8 +1690,10 @@ function renderDocBar() {
   showCaret();
   if (viewMode === 'rich') updateRichBar();
 }
-htmlTabs.addEventListener('click', (e) => { if (e.target.dataset.mode) setViewMode(e.target.dataset.mode); });
+htmlTabs.addEventListener('click', (e) => { const { mode } = e.target.dataset; if (mode) (mode === 'pdf' || docKind === 'latexpdf' ? texOpen : setViewMode)(mode); });
+const TEX_VIEWS = [['read', 'Page', 'See the document as a page, without TeX'], ['split', 'Source', 'Edit the source, with the page next to it'], ['pdf', 'PDF', 'Typeset the document and show its real pages']];
 const DOC_VIEWS = {
+  tex: TEX_VIEWS, latexpdf: TEX_VIEWS,
   html: [['rich', 'Normal', 'Edit the page as it looks'], ['split', 'HTML', 'Edit the HTML source'], ['read', 'Preview', 'See the finished page']],
   csv: [['read', 'Table', 'See the rows and columns'], ['split', 'Text', 'Edit the text']],
   diagram: [['read', 'Drawing', 'See the drawing'], ['split', 'Source', 'Edit the source']],
@@ -1698,11 +1739,12 @@ function replaceText(el, from, to, text, selectFrom = from + text.length, select
 // From the reading view: opens the source at the selected text. Without a place
 // to work on, nothing is written: the cursor would be at the start.
 async function openAtSelection() {
-  const text = String(document.getSelection() || '').trim();
+  const selection = document.getSelection(), text = String(selection || '').trim();
+  const line = docKind === 'tex' && text && (selection.anchorNode?.parentElement?.closest('[data-line]')?.dataset.line);
   await setViewMode('split');
   if (viewMode !== 'split') return false;
   const at = text ? editor.value.indexOf(text) : -1;
-  if (at < 0 || editor.value.includes(text, at + 1)) { toast('Place the cursor in the source, then choose it again'); return false; }
+  if (at < 0 || editor.value.includes(text, at + 1)) { if (line) goToLine(+line); toast(line ? 'This is its line. Select the text here, then choose it again' : 'Place the cursor in the source, then choose it again'); return false; }
   goToLine(editor.value.slice(0, at).split('\n').length);
   editor.setSelectionRange(at, at + text.length);
   return true;
@@ -1785,7 +1827,7 @@ const COMMENTS = {
   '<!-- ': 'html htm xhtml xml xsd xsl xslt svg vue wiki wikitext mediawiki mw', '/* ': 'css',
 };
 function codeComment() {
-  const type = typeKey(currentFile);
+  const type = sourceType();
   if (type === 'json') { toast('JSON has no comments'); return; }
   const open = Object.keys(COMMENTS).find(c => COMMENTS[c].split(' ').includes(type)) || '//';
   const close = { '<!-- ': ' -->', '/* ': ' */' }[open] || '', start = open.trim();
@@ -1874,7 +1916,7 @@ for (const event of ['input', 'keyup', 'click', 'focus', 'select']) document.get
 document.addEventListener('keydown', (e) => {
   if (viewMode !== 'split' || docKind === 'markdown' || e.altKey || e.shiftKey) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
-  const run = mod ? { g: codeGoTo, ...(docKind === 'wiki' ? { b: () => mdWrap("'''"), i: () => mdWrap("''") } : {}) }[key] : { f5: textKind() === 'text' && insertDate }[key];
+  const run = mod ? { g: codeGoTo, ...(docKind === 'wiki' ? { b: () => mdWrap("'''"), i: () => mdWrap("''") } : isTexSource() ? { b: () => mdWrap('\\textbf{', '}'), i: () => mdWrap('\\textit{', '}') } : {}) }[key] : { f5: textKind() === 'text' && insertDate }[key];
   if (run) { e.preventDefault(); run(); }
 });
 

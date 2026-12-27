@@ -28,6 +28,9 @@ mod books;
 mod corpus;
 mod prose;
 mod wikitext;
+mod latex;
+mod bibtex;
+mod typeset;
 mod text_format;
 mod text_analysis;
 mod tables;
@@ -186,6 +189,13 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
             let (source, utf8) = read_text_lossless(&p)?;
             return Ok(rendered(render::render_wiki(&source, &page_title(&p), &opts), &source, "wiki", can_edit && utf8));
         }
+        Some("tex") => {
+            let (source, utf8) = read_text_lossless(&p)?;
+            // Files with only definitions are shown as source.
+            if let Some(html) = render::render_latex(&source, &p, &opts) {
+                return Ok(rendered(html, &source, "tex", can_edit && utf8));
+            }
+        }
         Some("diagram") => {
             let kind = diagrams::guess_kind(&p);
             if let ext @ ("mxl" | "kmz") = &*file_types::extension_of(&p) {
@@ -249,7 +259,7 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         Some("markdown") => FileType::Markdown,
         Some("hex") => FileType::Hex,
         Some("image") => FileType::Image { format: file_types::extension_of(&p) },
-        Some("code" | "text" | "xml" | "latex") if !matches!(detected, FileType::Code { .. }) => FileType::Code { language: file_types::extension_of(&p) },
+        Some("code" | "text" | "xml" | "latex" | "tex") if !matches!(detected, FileType::Code { .. }) => FileType::Code { language: file_types::extension_of(&p) },
         _ => detected,
     };
     match file_type {
@@ -340,6 +350,7 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
     Some(match file_types::extension_of(p).as_str() {
         "rtf" => "rtf",
         "txt" | "text" => return text_format::of_file(p),
+        "tex" | "ltx" | "latex" | "bib" if file_types::looks_like_text(&head()) => "tex",
         // ".mw" is also a worksheet of Maple, in XML.
         ext if wikitext::EXTENSIONS.contains(&ext) => {
             let head = head();
@@ -448,7 +459,7 @@ async fn read_document(path: String, convert: Option<String>) -> Result<tauri::i
         match convert.as_deref() {
             Some("postscript") => books::postscript_to_pdf(p),
             Some("dvi") => books::dvi_to_pdf(p),
-            Some("latexpdf") => books::latex_to_pdf(p),
+            Some("latexpdf") => typeset::latex_to_pdf(p),
             Some("word") => books::office_to_pdf(p),
             Some("slides") => slides::to_pdf(p),
             Some("djvu") => books::djvu_to_pdf(p),
@@ -1216,6 +1227,32 @@ async fn render_wiki(source: String, vault_root: Option<String>, file_path: Stri
     let path = Path::new(&file_path);
     let opts = RenderOpts { file_dir: path.parent(), vault_root: vault_root.as_deref().map(Path::new) };
     render::render_wiki(&source, &page_title(path), &opts)
+}
+
+/// LaTeX, or a bibliography, for the preview next to its source.
+#[tauri::command]
+async fn render_latex(source: String, vault_root: Option<String>, file_path: String) -> Result<String, String> {
+    blocking(move || {
+        let path = Path::new(&file_path);
+        let opts = RenderOpts { file_dir: path.parent(), vault_root: vault_root.as_deref().map(Path::new) };
+        Ok(render::render_latex(&source, path, &opts).unwrap_or_default())
+    })
+    .await
+}
+
+/// What TeX reported when it last made the PDF of a document.
+#[tauri::command]
+fn latex_problems(path: String) -> Vec<typeset::Problem> { typeset::problems(Path::new(&path)) }
+
+/// The keys of the references in the bibliographies of a document, with their titles.
+#[tauri::command]
+async fn latex_references(source: String, vault_root: Option<String>, file_path: String) -> Result<Vec<(String, String)>, String> {
+    blocking(move || {
+        let path = Path::new(&file_path);
+        let opts = RenderOpts { file_dir: path.parent(), vault_root: vault_root.as_deref().map(Path::new) };
+        Ok(render::latex_references(&source, &opts))
+    })
+    .await
 }
 
 /// Split a document into lossless blocks and render each — the live editor's
@@ -2726,7 +2763,7 @@ fn main() {
             watch_tree, watch_file, export_html, read_text_file,
             note_info, vault_overview, vault_search, vault_tasks,
             resolve_wikilink, resolve_link, graph_data, tag_graph, property_graph, token_graph, quick_list, wikilink_complete,
-            read_source, save_file, render_markdown, render_wiki, toggle_task, flip_task,
+            read_source, save_file, render_markdown, render_wiki, render_latex, latex_problems, latex_references, toggle_task, flip_task,
             create_note, rename_note, set_frontmatter, paste_image, store_attachment, store_url_attachment, tag_list,
             scan_external_links, localize_link,
             related_notes, semantic_search, set_api_key, ai_action, syntax_css,
@@ -2967,9 +3004,12 @@ mod tests {
             let r = open_file(p.display().to_string(), None, open_as.map(String::from));
             tauri::async_runtime::block_on(r).unwrap()
         };
-        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.chm", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ppt", "slides"), ("a.PPTX", "slides"), ("a.ppsx", "slides"), ("a.odp", "slides"), ("a.fodp", "slides"), ("a.xltx", "table"), ("a.fods", "table"), ("a.pot", "code"), ("a.key", "code"), ("a.numbers", "code"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.srt", "subtitle"), ("a.VTT", "subtitle"), ("a.ass", "subtitle"), ("a.dfxp", "subtitle"), ("a.smi", "code"), ("a.scc", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code"), ("a.h5", "science"), ("a.HDF5", "science"), ("a.fits", "science"), ("a.cdl", "science"), ("a.nc", "code"), ("a.fit", "code"), ("a.gpx", "diagram"), ("a.kml", "diagram"), ("a.gml", "code"), ("a.wkt", "code"), ("a.eml", "mail"), ("a.MBOX", "mail"), ("a.msg", "code"), ("a.ics", "calendar"), ("a.vcf", "contacts"), ("a.7z", "zip"), ("a.tar.gz", "zip"), ("a.DEB", "zip"), ("a.wasm", "zip"), ("a.so", "code"), ("a.jsonl", "csv"), ("a.psv", "csv"), ("a.csv.gz", "zip"), ("a.arrow", "table"), ("a.npy", "table"), ("a.seq", "code"), ("a.cbor", "data"), ("a.pkl", "data"), ("a.pb", "code"), ("a.ser", "code"), ("a.plist", "code"), ("a.ipynb", "code"), ("a.hbs", "code")] {
+        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.chm", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ppt", "slides"), ("a.PPTX", "slides"), ("a.ppsx", "slides"), ("a.odp", "slides"), ("a.fodp", "slides"), ("a.xltx", "table"), ("a.fods", "table"), ("a.pot", "code"), ("a.key", "code"), ("a.numbers", "code"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.srt", "subtitle"), ("a.VTT", "subtitle"), ("a.ass", "subtitle"), ("a.dfxp", "subtitle"), ("a.smi", "code"), ("a.scc", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "tex"), ("a.bib", "tex"), ("a.sty", "code"), ("a.xml", "code"), ("a.h5", "science"), ("a.HDF5", "science"), ("a.fits", "science"), ("a.cdl", "science"), ("a.nc", "code"), ("a.fit", "code"), ("a.gpx", "diagram"), ("a.kml", "diagram"), ("a.gml", "code"), ("a.wkt", "code"), ("a.eml", "mail"), ("a.MBOX", "mail"), ("a.msg", "code"), ("a.ics", "calendar"), ("a.vcf", "contacts"), ("a.7z", "zip"), ("a.tar.gz", "zip"), ("a.DEB", "zip"), ("a.wasm", "zip"), ("a.so", "code"), ("a.jsonl", "csv"), ("a.psv", "csv"), ("a.csv.gz", "zip"), ("a.arrow", "table"), ("a.npy", "table"), ("a.seq", "code"), ("a.cbor", "data"), ("a.pkl", "data"), ("a.pb", "code"), ("a.ser", "code"), ("a.plist", "code"), ("a.ipynb", "code"), ("a.hbs", "code")] {
             assert_eq!(open(name, b"x", None).kind, kind, "{name}");
         }
+        assert_eq!(open("defs.tex", b"\\newcommand{\\x}{y}", None).kind, "code");
+        assert_eq!(open("b.tex", b"x", Some("latex")).kind, "code");
+        assert_eq!(open("b.txt", b"\\documentclass{article}\n\\begin{document}\nx\n\\end{document}", None).kind, "tex");
         let rtf = open("a.rtf", br"{\rtf1 one two\par}", None);
         assert_eq!((rtf.kind, rtf.words, rtf.editable), ("rtf", 2, true));
         assert_eq!(open("a.doc", br"{\rtf1 one\par}", None).kind, "rtf");

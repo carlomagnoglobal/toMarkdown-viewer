@@ -8137,6 +8137,7 @@ dependencies = [
  "tracing-subscriber",
  "ttf-parser",
  "two-face",
+ "unicode-normalization",
  "unrar",
  "url",
  "uuid",
