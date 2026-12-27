@@ -55,9 +55,9 @@ pub fn about(data: &[u8]) -> Option<About> {
         }
     };
     let elf = (file.format() == object::BinaryFormat::Elf).then(|| elf_facts(&file, whole)).unwrap_or_default();
-    // Programs that can be loaded anywhere are libraries to ELF; those have a loader.
+    // Programs that can be loaded anywhere are libraries to ELF; those have a loader, or a mark.
     let kind = match file.kind() {
-        ObjectKind::Dynamic if elf.loader.is_empty() => "library",
+        ObjectKind::Dynamic if elf.loader.is_empty() && !elf.program => "library",
         ObjectKind::Relocatable => "object file",
         ObjectKind::Core => "memory dump",
         _ => "program",
@@ -133,6 +133,8 @@ fn mac_libraries<'a, M: object::read::macho::MachHeader>(file: &object::read::ma
 #[derive(Default)]
 struct Elf {
     loader: String,
+    /// Marked as a program that needs no loader.
+    program: bool,
     soname: String,
     needed: Vec<String>,
 }
@@ -157,6 +159,7 @@ fn elf_facts(file: &object::File, data: &[u8]) -> Elf {
             0 => break,
             1 => out.needed.push(name()),
             14 => out.soname = name(),
+            0x6fff_fffb => out.program = number(&e[size..]) & 0x0800_0000 != 0,
             _ => {}
         }
     }
