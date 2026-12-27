@@ -25,6 +25,9 @@ mod notebooks;
 mod programs;
 mod records;
 mod books;
+mod corpus;
+mod prose;
+mod text_analysis;
 mod tables;
 mod config;
 mod export;
@@ -986,6 +989,11 @@ async fn tag_graph(root: String) -> Result<vault_graphs::Graph, String> {
 }
 
 #[tauri::command]
+async fn topic_graph(root: String) -> Result<vault_graphs::Graph, String> {
+    blocking(move || Ok(vault_graphs::topics(Path::new(&root)))).await
+}
+
+#[tauri::command]
 async fn property_graph(root: String) -> Result<vault_graphs::Graph, String> {
     blocking(move || vault_graphs::properties(Path::new(&root))).await
 }
@@ -1734,6 +1742,16 @@ async fn ai_action(kind: String, content: String, extra: Option<String>) -> Resu
             format!("Translate the following document to {}. Preserve Markdown exactly.\n\n---\n{}", extra.as_deref().unwrap_or("English"), doc),
             4000,
         ),
+        "review" => (
+            "You review documents: you say what to improve and why, precisely and kindly, in Markdown and in the language of the document.",
+            format!("Review the following document. Say in one sentence what it is about. Then list, most important first, what is unclear, missing, repeated or badly ordered, quoting the place, and how to improve it. Do not rewrite it.\n\n---\n{}", doc),
+            1500,
+        ),
+        "topics" => (
+            "You help people keep a collection of notes in order. You answer in Markdown.",
+            format!("These are the key terms and the topics of a collection of notes, with the number of notes. Describe in a few sentences what the collection is about, then suggest a short set of tags or folders for it, and name topics that overlap or look incomplete.\n\n---\n{}", doc),
+            1500,
+        ),
         "ask" => (
             "You answer questions grounded strictly in the provided document. Say so when the document doesn't contain the answer.",
             format!("Document:\n---\n{}\n---\n\nQuestion: {}", doc, extra.as_deref().unwrap_or("Summarize this.")),
@@ -1749,28 +1767,10 @@ async fn ai_action(kind: String, content: String, extra: Option<String>) -> Resu
 
 // ---- Phase B: document stats & hover peek ----
 
-/// Marked 2-style document statistics: readability + structure + top words.
+/// Document statistics: reading ease, sentences and top words.
 #[tauri::command]
-async fn doc_stats(content: String) -> serde_json::Value {
-    use to_markdown_mcp::{doc_intel, rag};
-    let r = doc_intel::readability(&content);
-    let stats = rag::text_statistics(&content, true, 3);
-    let top_words: Vec<serde_json::Value> = stats
-        .frequencies
-        .iter()
-        .take(15)
-        .map(|(w, c)| serde_json::json!({"word": w, "count": c}))
-        .collect();
-    serde_json::json!({
-        "flesch_reading_ease": r.flesch_reading_ease,
-        "flesch_kincaid_grade": r.flesch_kincaid_grade,
-        "interpretation": doc_intel::flesch_interpretation(r.flesch_reading_ease),
-        "words": r.words,
-        "sentences": r.sentences,
-        "avg_sentence_length": r.avg_sentence_length,
-        "distinct_words": stats.distinct_words,
-        "top_words": top_words,
-    })
+async fn doc_stats(content: String, path: String) -> Result<serde_json::Value, String> {
+    blocking(move || Ok(text_analysis::statistics(&content, &path))).await
 }
 
 /// Rendered snippet of a wikilink target, for the hover page-preview.
@@ -2140,6 +2140,8 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "exit", "Exit", true, Some("CmdOrCtrl+Q"))?,
     ])?;
+    // Cmd+H hides the app on a Mac, so Replace is Cmd+Option+F there.
+    let mac = cfg!(target_os = "macos");
     let file = Submenu::with_items(app, "File", true, &[
         &MenuItem::with_id(app, "open-folder", "Open Folder…", true, Some("CmdOrCtrl+Shift+O"))?,
         &MenuItem::with_id(app, "open-file", "Open File…", true, Some("CmdOrCtrl+Alt+O"))?,
@@ -2155,7 +2157,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "export-html", "Export HTML…", true, Some("CmdOrCtrl+Shift+H"))?,
         &MenuItem::with_id(app, "export-docx", "Export DOCX…", true, Some("CmdOrCtrl+Shift+D"))?,
-        &MenuItem::with_id(app, "export-rtf", "Export RTF…", true, Some("CmdOrCtrl+Alt+F"))?,
+        &MenuItem::with_id(app, "export-rtf", "Export RTF…", true, Some(if mac { "Cmd+Alt+E" } else { "Ctrl+Alt+F" }))?,
         &MenuItem::with_id(app, "print", "Print / PDF…", true, Some("CmdOrCtrl+P"))?,
     ])?;
     let edit = Submenu::with_items(app, "Edit", true, &[
@@ -2166,6 +2168,11 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         &PredefinedMenuItem::copy(app, None)?,
         &PredefinedMenuItem::paste(app, None)?,
         &PredefinedMenuItem::select_all(app, None)?,
+        &PredefinedMenuItem::separator(app)?,
+        &MenuItem::with_id(app, "find", "Find…", true, Some("CmdOrCtrl+F"))?,
+        &MenuItem::with_id(app, "find-next", "Find Next", true, Some("F3"))?,
+        &MenuItem::with_id(app, "find-previous", "Find Previous", true, Some("Shift+F3"))?,
+        &MenuItem::with_id(app, "replace", "Find and Replace…", true, Some(if mac { "Cmd+Alt+F" } else { "Ctrl+H" }))?,
     ])?;
     let view = Submenu::with_items(app, "View", true, &[
         &MenuItem::with_id(app, "mode-read", "Reading", true, Some("CmdOrCtrl+Shift+R"))?,
@@ -2339,43 +2346,20 @@ async fn save_import(
     Ok(Some(path.display().to_string()))
 }
 
-/// One tab of the Text Analysis overlay: label + Markdown body.
-#[derive(Serialize)]
-struct MetricsSection {
-    label: String,
-    markdown: String,
-}
-
-fn freq_table(rows: &[(String, usize)], total: usize) -> String {
-    if rows.is_empty() {
-        return "(none)\n".into();
-    }
-    let mut s = String::from("| # | Item | Count | Share |\n| --- | --- | --- | --- |\n");
-    for (i, (w, c)) in rows.iter().enumerate() {
-        let share = if total > 0 { *c as f64 * 100.0 / total as f64 } else { 0.0 };
-        s.push_str(&format!(
-            "| {} | `{}` | {} | {:.1}% |\n",
-            i + 1,
-            w.replace('|', "\\|").replace('`', "'"),
-            c,
-            share
-        ));
-    }
-    s
-}
-
-/// Text analysis of the whole vault. Starting another one, or
-/// `cancel_vault_metrics`, stops it with the error "cancelled".
+/// Text analysis of the vault, or of the part in `scope`. Starting another
+/// one, or `cancel_vault_metrics`, stops it with the error "cancelled".
 #[tauri::command]
-async fn vault_metrics(app: tauri::AppHandle, root: String) -> Result<Vec<MetricsSection>, String> {
+async fn vault_metrics(app: tauri::AppHandle, root: String, scope: vault_metrics::Scope) -> Result<Vec<text_analysis::Section>, String> {
+    use tauri::Manager;
     let run = vault_metrics::cancel();
-    tauri::async_runtime::spawn_blocking(move || {
-        vault_metrics::analyze(Path::new(&root), run, |done, total| {
+    let name = format!("{:x}.json", md5::compute(&root));
+    let history = app.path().app_data_dir().ok().map(|d| d.join("analysis-history").join(name));
+    blocking(move || {
+        vault_metrics::analyze(Path::new(&root), &scope, history.as_deref(), run, |done, total| {
             let _ = app.emit("vault-metrics-progress", (done, total));
         })
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2383,47 +2367,62 @@ fn cancel_vault_metrics() {
     vault_metrics::cancel();
 }
 
-/// TUI-style text analysis: word/char/space/token counts (OpenAI exact +
-/// Anthropic estimate) with full frequency tables, one section per tab.
+/// Text analysis of one document. `path` tells its format.
 #[tauri::command]
-async fn text_metrics(content: String) -> Result<Vec<MetricsSection>, String> {
-    use to_markdown_mcp::textmetrics::{analyze_text, TokenizerSpec};
-    tauri::async_runtime::spawn_blocking(move || {
-        let openai = analyze_text(&content, &TokenizerSpec::OpenAi { model: "gpt-4o".into() })
-            .map_err(|e| e.to_string())?;
-        let anthropic = analyze_text(&content, &TokenizerSpec::Anthropic)
-            .map_err(|e| e.to_string())?;
-        let mut summary = String::from("| Metric | Value |\n| --- | --- |\n");
-        summary.push_str(&format!("| Words | {} |\n", openai.words));
-        summary.push_str(&format!("| Distinct words | {} |\n", openai.word_freq.len()));
-        summary.push_str(&format!("| Characters | {} |\n", openai.chars));
-        summary.push_str(&format!("| Spaces | {} |\n", openai.spaces));
-        summary.push_str(&format!(
-            "| OpenAI tokens | {}{} |\n",
-            openai.tokens,
-            if openai.exact { "" } else { " (estimated)" }
-        ));
-        summary.push_str(&format!("| Anthropic/Claude tokens | ~{} |\n", anthropic.tokens));
-        summary.push_str(&format!("| Tokenization | {} |\n", openai.method));
-        let sections = vec![
-            MetricsSection { label: "Summary".into(), markdown: summary },
-            MetricsSection {
-                label: format!("Words ({})", openai.word_freq.len()),
-                markdown: freq_table(&openai.word_freq, openai.words),
-            },
-            MetricsSection {
-                label: format!("Characters ({})", openai.char_freq.len()),
-                markdown: freq_table(&openai.char_freq, openai.chars),
-            },
-            MetricsSection {
-                label: format!("Tokens ({})", openai.token_freq.len()),
-                markdown: freq_table(&openai.token_freq, openai.tokens),
-            },
-        ];
-        Ok(sections)
+async fn text_metrics(content: String, path: String) -> Result<Vec<text_analysis::Section>, String> {
+    blocking(move || text_analysis::document(&content, &path)).await
+}
+
+/// What a document is about, compared with the vault.
+#[tauri::command]
+async fn key_terms(root: Option<String>, content: String, path: String) -> Result<text_analysis::Section, String> {
+    blocking(move || Ok(corpus::document_key_terms(root.as_deref().map(Path::new), &content, &path))).await
+}
+
+/// `path`: a note against those like it. Otherwise the notes in `scope` against the others.
+#[tauri::command]
+async fn compare_text(root: String, path: Option<String>, name: String, scope: vault_metrics::Scope) -> Result<text_analysis::Section, String> {
+    blocking(move || {
+        let words = corpus::get(Path::new(&root));
+        match path {
+            Some(path) => corpus::compare_note(&words, &vault_rel(&root, &path).ok_or("The open file is not inside this vault")?.replace('\\', "/")),
+            None => corpus::compare_part(&words, &name, &scope.chooser(Path::new(&root))?),
+        }
     })
     .await
-    .map_err(|e| e.to_string())?
+}
+
+/// Words, language and reading ease of every note, to color the graph.
+#[tauri::command]
+async fn note_measures(root: String) -> Result<HashMap<String, (usize, &'static str, Option<f64>)>, String> {
+    blocking(move || Ok(corpus::get(Path::new(&root)).notes.iter().map(|n| (n.path.clone(), (n.words, n.lang.name(), n.ease))).collect())).await
+}
+
+/// The exact number of Claude tokens, and the model that counts them so.
+/// Sends the text to Anthropic: the window asks first.
+#[tauri::command]
+async fn claude_tokens(content: String) -> Result<(u64, String), String> {
+    use to_markdown_mcp::llm;
+    let key = llm::api_key().ok_or("No Anthropic API key. Add one in Settings (⌘,) to count tokens exactly.")?;
+    let base = std::env::var("ANTHROPIC_BASE_URL").unwrap_or_else(|_| "https://api.anthropic.com".into());
+    let model = llm::resolve_model(None);
+    let body = serde_json::json!({ "model": model, "messages": [{ "role": "user", "content": content }] });
+    let answer = reqwest::Client::new()
+        .post(format!("{}/v1/messages/count_tokens", base.trim_end_matches('/')))
+        .header("x-api-key", key)
+        .header("anthropic-version", "2023-06-01")
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = answer.status();
+    let text = answer.text().await.map_err(|e| e.to_string())?;
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    match value["input_tokens"].as_u64() {
+        Some(n) if status.is_success() => Ok((n, model)),
+        _ => Err(format!("Anthropic: {}", value["error"]["message"].as_str().map_or_else(|| status.to_string(), String::from))),
+    }
 }
 
 /// Extensions the converter pipeline handles beyond plain Markdown.
@@ -2707,7 +2706,7 @@ fn main() {
             reveal_in_finder, unlinked_mentions, render_blocks,
             export_docx, export_rtf, take_pending_opens,
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
-            text_metrics, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
+            text_metrics, key_terms, compare_text, note_measures, claude_tokens, topic_graph, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
             file_stamp, save_document, backup_text, backup_file, read_rtf, parse_rtf, read_document,
             comic_pages, comic_page, is_cut_off, slides_rest, found_text, media_check, playlist_tracks, read_subtitles, font_info, save_picture, attachment_view, save_attachment, read_table, archive_report, archive_view, archive_extract, read_data, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
             word_graph_data, index_vault_words, delta_index_vault_words, word_graph_notes,

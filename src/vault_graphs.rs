@@ -15,7 +15,7 @@ const LINKS_PER_TOKEN: usize = 3;
 
 #[derive(Serialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
-pub enum Kind { Note, Tag, Property, Value, Token }
+pub enum Kind { Note, Tag, Property, Value, Token, Topic }
 
 #[derive(Serialize, Debug)]
 pub struct Node {
@@ -196,6 +196,30 @@ pub fn tokens(root: &Path, run: u64, progress: impl Fn(usize, usize) + Sync) -> 
     }
     graph.notes = paths;
     Ok(graph)
+}
+
+/// Subjects, named by their most typical words, with the notes about them.
+pub fn topics(root: &Path) -> Graph {
+    let corpus = crate::corpus::get(root);
+    let topics = corpus.topics();
+    let mut graph = Graph { notes: corpus.notes.iter().map(|n| n.path.clone()).collect(), ..Graph::default() };
+    for t in &topics {
+        let id = graph.add(Kind::Topic, &t.name, None, t.notes.len());
+        graph.nodes[id].notes = t.notes.clone();
+    }
+    for (id, t) in topics.iter().enumerate() {
+        for (other, _) in &t.near {
+            // Once, though both can name the other.
+            if id < *other || !topics[*other].near.iter().any(|(o, _)| *o == id) { graph.link(id, *other); }
+        }
+        for n in &t.notes {
+            let path = &corpus.notes[*n].path;
+            let title = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md");
+            let note = graph.add(Kind::Note, title, Some(path), 0);
+            graph.link(id, note);
+        }
+    }
+    graph
 }
 
 #[cfg(test)]

@@ -491,13 +491,18 @@
     0% { transform: rotate(0deg); }
     100% { transform: rotate(360deg); }
   }
-  #graph-status { flex: 1; min-width: 0; color: var(--muted); font-size: 12px;
+  #graph-status { flex: 1; min-width: 110px; color: var(--muted); font-size: 12px;
                   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #graph-text-panel { display: none; flex: 1; min-height: 0; flex-direction: column; }
   #graph-box.text #graph-text-panel { display: flex; }
   #graph-box.text #graph-canvas, #graph-box.text #graph-filter, #graph-box.text #graph-zoom-controls { display: none; }
   #graph-text-body { flex: 1; min-height: 0; }
   #graph-toggle { flex-shrink: 0; }
+  #graph-color-label { font-size: 12px; color: var(--muted); }
+  #graph-color-label[hidden] { display: none; }
+  #graph-color-label select, .analysis-controls select, .analysis-controls input, .analysis-bar input {
+    padding: 4px 6px; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg);
+  }
   #graph-canvas { flex: 1; width: 100%; min-height: 0; }
   #graph-tooltip { position: fixed; z-index: 1000; max-width: 240px; padding: 8px; pointer-events: none;
                    background: var(--bg); border: 1px solid var(--border); border-radius: 4px; font-size: 12px; }
@@ -507,15 +512,27 @@
     display: flex; gap: 6px; align-items: center; padding: 6px 10px;
     border-bottom: 1px solid var(--border); background: var(--sidebar-bg); flex-wrap: wrap;
   }
-  #edit-bar input {
+  #find-bar { padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--sidebar-bg); }
+  #find-bar[hidden], .find-row[hidden] { display: none; }
+  .find-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #replace-row { margin: 6px 0 0 34px; }
+  #find-bar input {
     padding: 4px 8px; font-size: 12px; border: 1px solid var(--border);
-    border-radius: 6px; background: var(--bg); color: var(--fg); width: 130px;
+    border-radius: 6px; background: var(--bg); color: var(--fg); width: 240px;
   }
-  #edit-bar button {
+  #find-bar.none #find-input { border-color: var(--danger); }
+  #find-count { min-width: 80px; font-size: 12px; color: var(--muted); }
+  #find-toggle { width: 28px; }
+  #find-close { margin-left: auto; }
+  #find-bar button:disabled { opacity: .45; cursor: default; }
+  #find-bar button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: white; }
+  ::highlight(find-all) { background-color: #ffe08a; color: #000; }
+  ::highlight(find-now) { background-color: #ff8c1a; color: #000; }
+  #find-bar button, #edit-bar button {
     padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;
     background: var(--bg); color: var(--fg); cursor: pointer; font-size: 12px;
   }
-  #edit-bar button:hover { background: var(--hover); }
+  #find-bar button:not(:disabled, [aria-pressed=true]):hover, #edit-bar button:hover { background: var(--hover); }
   #save-state { font-size: 11px; color: var(--muted); margin-left: auto; }
   #edit-split { flex: 1; display: flex; overflow: hidden; }
   #editor-shell { position: relative; flex: 1; min-width: 0; display: flex; border-right: 1px solid var(--border); }
@@ -1046,6 +1063,50 @@
   .section-body th, .section-body td { border: 1px solid var(--border); padding: 4px 10px; font-size: 13px; }
   .section-body th { background: var(--code-bg); text-align: left; position: sticky; top: -14px; }
   .section-body tr:nth-child(even) td { background: color-mix(in srgb, var(--code-bg) 55%, transparent); }
+  .section-groups { padding-top: 4px; }
+  .section-groups button { font-size: 13px; }
+  .section-groups + .section-tabs { flex-wrap: wrap; background: var(--bg); }
+  #result-box.analysis { width: min(980px, 92vw); height: 78vh; max-height: 78vh; top: 8vh; }
+  #result-box.analysis .section-body { flex: 1; }
+  .analysis-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 12.5px; }
+  #graph-text-scope { margin: 0; padding: 8px 14px; background: var(--sidebar-bg); }
+  .analysis-controls button, .analysis-bar button, .analysis-more, #send-overlay button {
+    padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; font-size: 12px;
+  }
+  .analysis-controls button:hover, .analysis-bar button:hover, .analysis-more:hover, #send-overlay button:hover { background: var(--hover); }
+  .analysis-controls [hidden], .analysis-more[hidden] { display: none; }
+  .analysis-controls label { display: inline-flex; align-items: center; gap: 4px; }
+  .analysis-controls .too-long { color: #d9534f; }
+  .analysis-page .analysis-note { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+  .analysis-table { margin-bottom: 22px; }
+  .analysis-table h4 { margin: 0 0 6px; font-size: 14px; }
+  .analysis-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .analysis-bar button { margin-left: auto; }
+  .analysis-count { font-size: 12px; color: var(--muted); }
+  .analysis-page td { overflow-wrap: anywhere; vertical-align: top; }
+  .analysis-page :is(td, th):is(.number, .percent, .size, .change) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .analysis-page th button { all: unset; cursor: pointer; font-weight: 600; white-space: normal; }
+  .analysis-page th button:focus-visible { outline: 2px solid var(--accent); }
+  .analysis-page th[aria-sort=ascending] button::after { content: ' ▲'; font-size: 9px; }
+  .analysis-page th[aria-sort=descending] button::after { content: ' ▼'; font-size: 9px; }
+  .analysis-page td.bar { width: 22%; min-width: 80px; }
+  .analysis-page td.bar i { display: block; height: 9px; margin-top: 6px; border-radius: 2px; background: var(--accent); }
+  .analysis-page tr.total td { font-weight: 600; }
+  .analysis-open, .analysis-places button { border: none; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+  .analysis-open.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .analysis-open:hover { text-decoration: underline; }
+  .analysis-places { margin: 0; padding: 0; list-style: none; max-height: 260px; overflow-y: auto; }
+  .analysis-places li { display: flex; gap: 10px; padding: 2px 0; }
+  .analysis-places li span { flex: 0 0 70px; color: var(--muted); font-size: 12px; }
+  .analysis-places button { color: var(--fg); }
+  .analysis-places button:hover { text-decoration: underline; }
+  .analysis-difference { max-height: 260px; overflow-y: auto; margin-bottom: 8px; }
+  .analysis-difference ul { margin: 0; padding-left: 18px; }
+  .analysis-answer:not(:empty) { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; font-size: 13px; }
+  .place-found { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  #send-overlay { z-index: 2000; }
+  #send-overlay .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+  #send-overlay .primary { background: var(--accent); color: white; }
   #result-body pre { background: var(--code-bg); border: 1px solid var(--border);
                      border-radius: 6px; padding: 10px; overflow-x: auto; }
   #settings-box label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
@@ -1137,7 +1198,7 @@
   .deleted-file-item .file-size { color: var(--muted); font-size: 11px; }
   .deleted-file-item .delete-time { color: var(--muted); font-size: 11px; }
   @media print {
-    #sidebar, #sidebar-grip, #sidebar-toggle, #doc-bar, #html-tabs, #conflict-bar, #statusbar, #error, #tabbar, #tabs-menu, #zen-controls, #read-progress, #toast-stack, .dg-bar, .dg-code, #dg-full { display: none !important; }
+    #sidebar, #sidebar-grip, #sidebar-toggle, #doc-bar, #find-bar, #html-tabs, #conflict-bar, #statusbar, #error, #tabbar, #tabs-menu, #zen-controls, #read-progress, #toast-stack, .dg-bar, .dg-code, #dg-full { display: none !important; }
     figure.dg { border-color: transparent !important; break-inside: avoid; }
     #main, #scroll, #rich-wrap { overflow: visible !important; }
     .rtf-page { border: 0; box-shadow: none; margin: 0; padding: 0; max-width: none; }
@@ -1256,16 +1317,28 @@
     <div id="error"></div>
     <div id="conflict-bar" role="alert" hidden></div>
     <div id="doc-bar" role="toolbar" aria-label="Document tools" hidden></div>
+    <div id="find-bar" role="search" aria-label="Find in this document" hidden>
+      <div class="find-row">
+        <button id="find-toggle" aria-expanded="false" title="Show or hide Replace" aria-label="Show or hide Replace">▸</button>
+        <input id="find-input" placeholder="Find" aria-label="Find" autocomplete="off" spellcheck="false">
+        <span id="find-count" role="status"></span>
+        <button id="find-prev" title="Previous (Shift+F3)" aria-label="Previous">↑</button>
+        <button id="find-next" title="Next (F3)" aria-label="Next">↓</button>
+        <button id="find-case" aria-pressed="false" title="Match case" aria-label="Match case">Aa</button>
+        <button id="find-word" aria-pressed="false" title="Whole words only" aria-label="Whole words only">Word</button>
+        <button id="find-close" title="Close (Esc)" aria-label="Close">✕</button>
+      </div>
+      <div class="find-row" id="replace-row" hidden>
+        <input id="replace-input" placeholder="Replace with" aria-label="Replace with" autocomplete="off" spellcheck="false">
+        <button id="replace-one" title="Replace this place (Enter)">Replace</button>
+        <button id="replace-all" title="Replace every place (Ctrl+Enter)">Replace all</button>
+      </div>
+    </div>
     <div id="scroll">
       <div id="content"><p id="placeholder">Open a folder or file — or drop one here.</p></div>
     </div>
     <div id="editor-wrap">
       <div id="edit-bar">
-        <input id="find-input" placeholder="Find">
-        <input id="replace-input" placeholder="Replace">
-        <button id="find-next">Next</button>
-        <button id="replace-one">Replace</button>
-        <button id="replace-all">All</button>
         <button class="md-only" id="edit-props" title="Edit YAML frontmatter">Properties</button>
         <button class="md-only" id="rename-btn" title="Rename note, rewriting inbound links">Rename</button>
         <span id="caret-pos"></span>
@@ -1325,6 +1398,7 @@
   <div id="result-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="result-title">
     <div id="result-box">
       <div id="result-head"><span id="result-title"></span><button id="result-insert" style="display:none">Insert into note</button><button id="result-copy">Copy</button><button id="result-close">Close</button></div>
+      <div class="section-tabs section-groups" id="result-groups" role="tablist"></div>
       <div class="section-tabs" id="result-tabs" role="tablist"></div>
       <div class="section-body" id="result-body"></div>
     </div>
@@ -1489,7 +1563,8 @@
           </select>
           <label for="set-key" style="display: block; font-weight: 600; font-size: 13px; color: var(--fg); margin: 12px 0 8px;">Anthropic API key (stored locally; enables AI actions)</label>
           <input id="set-key" type="password" placeholder="sk-ant-…">
-          <label style="display: flex; align-items: center; cursor: pointer; font-size: 13px; margin-top: 12px;"><input id="set-reopen" type="checkbox" style="width:auto;margin-right:6px">Reopen last vault on launch</label>
+          <label style="display: flex; align-items: center; cursor: pointer; font-size: 13px; margin-top: 12px;"><input id="set-send" type="checkbox" style="width:auto;margin-right:6px">Text analysis may send text to Anthropic (exact count, AI review)</label>
+          <label style="display: flex; align-items: center; cursor: pointer; font-size: 13px; margin-top: 8px;"><input id="set-reopen" type="checkbox" style="width:auto;margin-right:6px">Reopen last vault on launch</label>
           <label style="display: flex; align-items: center; cursor: pointer; font-size: 13px; margin-top: 8px;"><input id="set-live" type="checkbox" style="width:auto;margin-right:6px">Open vault notes in Live editing mode</label>
           <label style="display: block; font-weight: 600; font-size: 13px; color: var(--fg); margin: 12px 0 8px;">Known vaults</label>
           <div id="vault-list"></div>
@@ -1515,8 +1590,10 @@
           <button id="graph-tags" class="graph-mode-btn" title="Tags and the notes that have them">Tags</button>
           <button id="graph-properties" class="graph-mode-btn" title="Properties, the values notes share, and their notes">Properties</button>
           <button id="graph-tokens" class="graph-mode-btn" title="The most used AI tokens and which follow each other">Tokens</button>
+          <button id="graph-topics" class="graph-mode-btn" title="Notes grouped by what they are about">Topics</button>
           <button id="graph-text" class="graph-mode-btn" title="Files, words, characters and tokens of the whole vault">Text analysis</button>
         </div>
+        <label id="graph-color-label">Color by <select id="graph-color"><option value="">nothing</option><option value="length">length</option><option value="language">language</option><option value="ease">reading ease</option></select></label>
         <span id="graph-status" role="status"></span>
         <div id="graph-zoom-controls">
           <button id="graph-zoom-in" title="Zoom in (+ key)">+</button>
@@ -1537,7 +1614,7 @@
         </div>
       </div>
       <canvas id="graph-canvas"></canvas>
-      <div id="graph-text-panel"><div id="graph-text-tabs" class="section-tabs" role="tablist"></div><div id="graph-text-body" class="section-body"></div></div>
+      <div id="graph-text-panel"><div id="graph-text-scope" class="analysis-controls"></div><div id="graph-text-groups" class="section-tabs section-groups" role="tablist"></div><div id="graph-text-tabs" class="section-tabs" role="tablist"></div><div id="graph-text-body" class="section-body"></div></div>
     </div>
   </div>
   <div id="lightbox" role="dialog" aria-label="Image preview">
@@ -1589,6 +1666,8 @@
 <script src="js/data.js"></script>
 <script src="js/search.js"></script>
 <script src="js/move.js"></script>
+<script src="js/analysis.js"></script>
+<script src="js/find.js"></script>
 <script>
 const invoke = window.__TAURI__.core.invoke;
 const listen = window.__TAURI__.event.listen;
@@ -1709,6 +1788,7 @@ function closeLightbox() {
 }
 
 // ---- Shortcut cheat sheet ----
+const MOD = /Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
 const SHORTCUTS = [
   ['General', [['Cmd/Ctrl+K', 'Command palette'], ['Cmd/Ctrl+O / Cmd/Ctrl+P', 'Quick switcher'],
     ['Cmd/Ctrl+Shift+F', 'Search the vault'], ['Cmd/Ctrl+,', 'Settings'], ['Cmd/Ctrl+Shift+Y', 'File types'], ['Cmd/Ctrl+Q', 'Exit'], ['? / F1', 'This cheat sheet'], ['Esc', 'Close overlay']]],
@@ -1718,7 +1798,7 @@ const SHORTCUTS = [
   ['Files', [['Cmd/Ctrl+Shift+O', 'Open folder'], ['Cmd/Ctrl+Alt+O', 'Open file'], ['Cmd/Ctrl+N', 'New note'],
     ['Cmd/Ctrl+Alt+M', 'New text document'], ['Cmd/Ctrl+Alt+N', 'New rich text document'], ['Cmd/Ctrl+Shift+N', 'New web page'], ['Cmd/Ctrl+D', 'Daily note'],
     ['Cmd/Ctrl+S', 'Save'], ['Cmd/Ctrl+Shift+S', 'Duplicate file'], ['Cmd/Ctrl+Shift+M', 'Move to another folder'], ['Alt+Click / Shift+Click', 'Select several files'], ['Cmd/Ctrl+Shift+H', 'Export HTML'],
-    ['Cmd/Ctrl+Shift+D', 'Export DOCX'], ['Cmd/Ctrl+Alt+F', 'Export RTF'], ['Cmd/Ctrl+P (menu)', 'Print']]],
+    ['Cmd/Ctrl+Shift+D', 'Export DOCX'], [MOD === 'Cmd' ? 'Cmd+Option+E' : 'Ctrl+Alt+F', 'Export RTF'], ['Cmd/Ctrl+P (menu)', 'Print']]],
   ['Tabs', [['Ctrl+Tab / Ctrl+PageDown', 'Next tab'], ['Ctrl+Shift+Tab / Ctrl+PageUp', 'Previous tab'],
     ['Cmd/Ctrl+1-9', 'Jump to tab N'], ['Cmd/Ctrl+Shift+A', 'Search open tabs'],
     ['Cmd/Ctrl+Shift+L', 'Full width for this tab'], ['Cmd/Ctrl+W', 'Close tab'], ['Cmd/Ctrl+Alt+W', 'Close other tabs'],
@@ -1726,7 +1806,9 @@ const SHORTCUTS = [
     ['Cmd/Ctrl+Shift+T', 'Reopen closed tab'], ['Cmd/Ctrl+Alt+C', 'Copy path of tab']]],
   ['Editing', [['Cmd/Ctrl+B', 'Bold'], ['Cmd/Ctrl+I', 'Italic'], ['Cmd/Ctrl+Shift+X', 'Strikethrough'],
     ['Cmd/Ctrl+Shift+K', 'Insert link']]],
-  ['Text and code files', [['Cmd/Ctrl+F', 'Find and replace'], ['F3', 'Find next'], ['Cmd/Ctrl+G', 'Go to line'],
+  ['Find in the document', [[`${MOD}+F`, 'Find'], [MOD === 'Cmd' ? 'Cmd+Option+F' : 'Ctrl+H', 'Find and replace'], ['F3 or Enter', 'Next'], ['Shift+F3 or Shift+Enter', 'Previous'],
+    ['Enter in Replace', 'Replace this place'], [`${MOD}+Enter in Replace`, 'Replace all'], ['Esc', 'Close']]],
+  ['Text and code files', [['Cmd/Ctrl+G', 'Go to line'],
     ['Tab / Shift+Tab', 'Indent / outdent'], ['F5', 'Time and date (text files)']]],
 ];
 const cheatOverlay = document.getElementById('cheatsheet-overlay');
@@ -1776,7 +1858,6 @@ const toastStack = document.createElement('div');
 toastStack.id = 'toast-stack';
 toastStack.setAttribute('aria-live', 'polite');
 document.body.appendChild(toastStack);
-const MOD = /Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
 function toast(msg, kind = 'info', ms = 3500) {
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
@@ -2937,6 +3018,7 @@ const LABEL_GRAPHS = {
   tags: { command: 'tag_graph', title: 'Tags and their notes', kinds: ['tag', 'note'], none: 'No tags found in this vault' },
   properties: { command: 'property_graph', title: 'Properties, shared values and their notes', kinds: ['property', 'value', 'note'], none: 'No properties found in this vault' },
   tokens: { command: 'token_graph', title: 'Most used AI tokens (gpt-4o), linked when one follows the other · ␣ is a space', kinds: ['token'], none: 'No tokens found in this vault' },
+  topics: { command: 'topic_graph', title: 'Notes by subject. Click a subject to highlight its notes in the file tree', kinds: ['topic', 'note'], none: 'Too few notes to find subjects' },
 };
 const GRAPH_KINDS = { // no color: the theme's accent
   note: { name: ['note', 'notes'] },
@@ -2944,6 +3026,7 @@ const GRAPH_KINDS = { // no color: the theme's accent
   property: { name: ['property', 'properties'], color: '#a855f7' },
   value: { name: ['shared value', 'shared values'], color: '#14a38b' },
   token: { name: ['token', 'tokens'] },
+  topic: { name: ['subject', 'subjects'], color: '#7a6ee0' },
 };
 const counted = (n, [one, many]) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 let graphRoot = null; // vault the loaded graph belongs to
@@ -2971,27 +3054,9 @@ function closeGraph() {
   graphOverlay.classList.remove('show');
 }
 
-// Last whole-vault analysis: { root, sections, time, stale }.
-let vaultMetrics = null;
 listen('vault-metrics-progress', (e) => {
   if (graphIsOpen() && ['text', 'tokens'].includes(graphMode)) graphStatus.textContent = `Analyzing ${e.payload[0].toLocaleString()} of ${e.payload[1].toLocaleString()} files…`;
 });
-async function loadVaultMetrics(root, stale) {
-  if (vaultMetrics?.root !== root) {
-    const tabsEl = document.getElementById('graph-text-tabs');
-    tabsEl.innerHTML = document.getElementById('graph-text-body').innerHTML = '';
-    graphStatus.textContent = 'Analyzing all files…';
-    vaultMetrics = null;
-    const sections = await invoke('vault_metrics', { root });
-    if (stale()) return;
-    vaultMetrics = { root, sections, time: new Date().toLocaleString(), stale: false };
-  }
-  await showSections(document.getElementById('graph-text-tabs'), document.getElementById('graph-text-body'), vaultMetrics.sections);
-  document.getElementById('graph-timestamp').textContent = `Last updated: ${vaultMetrics.time}`
-    + (vaultMetrics.stale ? ' · files changed since, use Refresh' : '');
-  graphStatus.textContent = root.split('/').pop();
-}
-
 async function loadGraph(mode) {
   const load = ++graphLoad, root = currentFolder;
   const stale = () => load !== graphLoad;
@@ -3002,11 +3067,12 @@ async function loadGraph(mode) {
   document.getElementById('graph-box').classList.toggle('text', mode === 'text');
   document.getElementById('graph-header').style.display = mode === 'word' || mode === 'text' || LABEL_GRAPHS[mode] ? 'flex' : 'none';
   document.getElementById('graph-title').textContent = LABEL_GRAPHS[mode]?.title
-    ?? (mode === 'text' ? 'Text analysis of all files in the vault' : 'Word Relationships');
+    ?? (mode === 'text' ? 'Text analysis of the vault' : 'Word Relationships');
   const kinds = LABEL_GRAPHS[mode]?.kinds ?? [];
   document.getElementById('graph-legend').innerHTML = kinds.length < 2 ? '' : kinds.map(k =>
     `<span><i style="background: ${GRAPH_KINDS[k].color ?? 'var(--accent)'}"></i>${GRAPH_KINDS[k].name[1]}</span>`).join('');
   document.getElementById('graph-timestamp').textContent = '';
+  document.getElementById('graph-color-label').hidden = mode !== 'global' && mode !== 'current';
   hideWordTooltip();
   setGraph(root, [], []);
   graphStatus.textContent = 'Loading…';
@@ -3045,6 +3111,7 @@ async function loadGraph(mode) {
       if (stale()) return;
       setGraph(root, data.nodes, data.links);
       graphStatus.textContent = `${data.nodes.length} notes · ${data.links.length} links`;
+      await colorGraph(root, stale);
     }
   } catch (e) {
     if (stale()) return;
@@ -3215,7 +3282,7 @@ function resetGraphZoom() {
 }
 
 // Drawn radius in device pixels; nodes stay visible when zoomed far out.
-const graphRadius = (n) => Math.max(n.r * graphView.scale, 1.5 * devicePixelRatio);
+const graphRadius = (n) => Math.max(n.r * graphView.scale, (n.kind === 'topic' ? 5 : 1.5) * devicePixelRatio);
 
 // Drawing thousands of links takes longer than a frame. While things move,
 // large graphs are drawn without links, which return once it is still.
@@ -3353,7 +3420,7 @@ document.addEventListener('mouseup', () => {
   graphDrag = null;
   if (!drag?.node || drag.moved) return;
   const n = drag.node;
-  if (graphMode === 'word' || n.kind === 'token') onWordNodeClick(n);
+  if (graphMode === 'word' || n.kind === 'token' || n.kind === 'topic') onWordNodeClick(n);
   else if (n.kind && n.kind !== 'note') {
     closeGraph();
     if (n.kind === 'tag') runSearch(n.label, 'tag');
@@ -3371,6 +3438,7 @@ document.getElementById('show-graph').onclick = (e) => withBusy(e.target, () => 
 for (const mode of ['global', 'current', 'word', 'text', ...Object.keys(LABEL_GRAPHS)]) {
   document.getElementById('graph-' + mode).addEventListener('click', () => loadGraph(mode));
 }
+document.getElementById('graph-color').addEventListener('change', () => loadGraph(graphMode));
 document.getElementById('graph-zoom-in').addEventListener('click', () => zoomGraph(1.2));
 document.getElementById('graph-zoom-out').addEventListener('click', () => zoomGraph(1 / 1.2));
 document.getElementById('graph-zoom-reset').addEventListener('click', resetGraphZoom);
@@ -3380,7 +3448,7 @@ document.getElementById('graph-refresh').addEventListener('click', async () => {
   const indicator = document.getElementById('graph-refresh-indicator');
   const load = graphLoad;
   if (graphMode === 'text') { vaultMetrics = null; loadGraph('text'); return; }
-  if (LABEL_GRAPHS[graphMode]) { loadGraph(graphMode); return; }
+  if (graphMode !== 'word') { loadGraph(graphMode); return; }
   button.disabled = true;
   button.style.display = 'none';
   indicator.style.display = 'flex';
@@ -3590,39 +3658,6 @@ editor.addEventListener('input', () => {
   acMaybeShow(editor);
 });
 editor.addEventListener('blur', () => { acHide(); saveNow(); });
-
-// ---- Find & replace ----
-const findInput = document.getElementById('find-input');
-const replaceInput = document.getElementById('replace-input');
-function findNext() {
-  const q = findInput.value;
-  if (!q) return;
-  const from = editor.selectionEnd;
-  let i = editor.value.indexOf(q, from);
-  if (i < 0) i = editor.value.indexOf(q); // wrap around
-  if (i >= 0) {
-    editor.focus();
-    editor.setSelectionRange(i, i + q.length);
-  }
-}
-document.getElementById('find-next').onclick = findNext;
-findInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') findNext(); });
-document.getElementById('replace-one').onclick = () => {
-  const q = findInput.value;
-  if (!q) return;
-  const sel = editor.value.slice(editor.selectionStart, editor.selectionEnd);
-  if (sel === q) {
-    editor.setRangeText(replaceInput.value, editor.selectionStart, editor.selectionEnd, 'end');
-    editor.dispatchEvent(new Event('input'));
-  }
-  findNext();
-};
-document.getElementById('replace-all').onclick = () => {
-  const q = findInput.value;
-  if (!q) return;
-  editor.value = editor.value.split(q).join(replaceInput.value);
-  editor.dispatchEvent(new Event('input'));
-};
 
 // ---- Insert table ----
 // ---- Wikilink autocomplete ([[ trigger); shared between the source editor and
@@ -3845,59 +3880,14 @@ const resultTabs = document.getElementById('result-tabs');
 let lastResultMd = '';
 async function showResult(title, markdown) {
   lastResultMd = markdown;
-  resultTabs.innerHTML = '';
+  resultTabs.innerHTML = document.getElementById('result-groups').innerHTML = '';
+  document.getElementById('result-box').classList.remove('analysis');
   document.getElementById('result-title').textContent = title;
   document.getElementById('result-body').innerHTML =
     await invoke('render_markdown', { md: markdown, vaultRoot: null, filePath: null });
   postRender(document.getElementById('result-body'));
   document.getElementById('result-insert').style.display = editMode ? '' : 'none';
   resultOverlay.classList.add('show');
-}
-// Sectioned result: one tab per section, HTML rendered lazily and cached.
-async function showTabbedResult(title, sections) {
-  lastResultMd = sections.map(s => `## ${s.label}\n\n${s.markdown}`).join('\n');
-  document.getElementById('result-title').textContent = title;
-  await showSections(resultTabs, document.getElementById('result-body'), sections);
-  document.getElementById('result-insert').style.display = editMode ? '' : 'none';
-  resultOverlay.classList.add('show');
-}
-// One tab per { label, markdown } section, rendered when first shown.
-async function showSections(tabsEl, body, sections) {
-  const htmlCache = new Array(sections.length);
-  let shown = 0;
-  tabsEl.innerHTML = '';
-  async function select(i) {
-    shown = i;
-    [...tabsEl.children].forEach((b, j) => {
-      b.classList.toggle('active', j === i);
-      b.setAttribute('aria-selected', j === i);
-    });
-    if (htmlCache[i] === undefined) {
-      htmlCache[i] = await invoke('render_markdown',
-        { md: sections[i].markdown, vaultRoot: null, filePath: null });
-    }
-    if (i !== shown) return; // another tab was picked meanwhile
-    body.innerHTML = htmlCache[i];
-    body.scrollTop = 0;
-    postRender(body);
-  }
-  sections.forEach((s, i) => {
-    const btn = document.createElement('button');
-    btn.textContent = s.label;
-    btn.setAttribute('role', 'tab');
-    btn.onclick = () => select(i);
-    tabsEl.appendChild(btn);
-  });
-  // Left/Right arrows move between tabs when a tab has focus.
-  tabsEl.onkeydown = (e) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    const btns = [...tabsEl.children];
-    const cur = btns.findIndex(b => b.classList.contains('active'));
-    const next = (cur + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length;
-    btns[next].focus();
-    select(next);
-  };
-  await select(0);
 }
 document.getElementById('result-close').onclick = () => resultOverlay.classList.remove('show');
 document.getElementById('result-copy').onclick = async () => {
@@ -3952,6 +3942,7 @@ async function openSettings() {
   setLineHeight_el.value = localStorage.getItem('lineHeight') || '1.6';
   setKey.value = localStorage.getItem('apiKey') || '';
   document.getElementById('set-reopen').checked = !!localStorage.getItem('reopenLast');
+  document.getElementById('set-send').checked = localStorage.getItem('analysisSend') === '1';
   document.getElementById('set-live').checked = liveDefaultOn();
 
   // The theme in use; it may be one this short list does not offer.
@@ -4003,6 +3994,7 @@ async function saveSettings() {
   localStorage.setItem('apiKey', key);
   invoke('set_api_key', { key }).catch(() => {});
   localStorage.setItem('reopenLast', document.getElementById('set-reopen').checked ? '1' : '');
+  localStorage.setItem('analysisSend', document.getElementById('set-send').checked ? '1' : '');
 
   // Save vault-specific preferences if a vault is open
   if (currentFolder && currentPreferences) {
@@ -4068,6 +4060,7 @@ const COMMANDS = [
   { label: 'Graph: Tags', run: () => showGraph('tags') },
   { label: 'Graph: Properties', run: () => showGraph('properties') },
   { label: 'Graph: Tokens', run: () => showGraph('tokens') },
+  { label: 'Graph: Topics', run: () => showGraph('topics') },
   { label: 'Search Vault', run: openSearch },
   { label: 'Search by Meaning', run: () => { setSearchOption('semantic', true, false); openSearch(); } },
   { label: 'Move Files or Folders…', run: () => openMove() },
@@ -4106,6 +4099,8 @@ const COMMANDS = [
   { label: 'Drop Diagnostics (debug)', run: showDropDiag },
   { label: 'Reveal Debug Log in Finder', run: revealDebugLog },
   { label: 'Text Analysis: Tokens & Frequencies', run: showTextMetrics },
+  { label: 'Find in Document…', run: () => setTimeout(openFind) },
+  { label: 'Find and Replace…', run: () => setTimeout(openFind, 0, true) },
   { label: 'Keyword Highlights (toggle)', run: toggleKeywords },
   { label: 'Theme: System', run: () => applyTheme('system') },
   { label: 'Theme: Light', run: () => applyTheme('light') },
@@ -4352,27 +4347,18 @@ document.addEventListener('selectionchange', () => {
 async function showDocStats() {
   const content = await currentDocText();
   if (!content) { showError('Open a document first.'); return; }
-  const st = await invoke('doc_stats', { content });
+  const st = await invoke('doc_stats', { content, path: currentFile || '' });
   const top = st.top_words.map(w => `| ${w.word} | ${w.count} |`).join('\n');
-  const md = `**Flesch reading ease:** ${st.flesch_reading_ease.toFixed(1)} — ${st.interpretation}
+  const md = `**Reading ease:** ${st.ease}
 
-**Grade level:** ${st.flesch_kincaid_grade.toFixed(1)} · **Words:** ${st.words} (${st.distinct_words} distinct) · **Sentences:** ${st.sentences} · **Avg sentence:** ${st.avg_sentence_length.toFixed(1)} words
+${st.grade === null ? '' : `**Grade level:** ${st.grade.toFixed(1)} · `}**Language:** ${st.language} · **Words in the text:** ${st.words.toLocaleString()} (${st.distinct_words.toLocaleString()} distinct) · **Sentences:** ${st.sentences.toLocaleString()} · **Avg sentence:** ${st.avg_sentence_length.toFixed(1)} words
+
+Code, links, symbols and properties are not counted.
 
 | Top word | Count |
 | --- | --- |
 ${top}`;
   showResult('Document statistics', md);
-}
-
-// ---- Text analysis (TUI stats popup): counts, tokens, frequency tables ----
-async function showTextMetrics() {
-  const content = await currentDocText();
-  if (!content) { showError('Open a document first.'); return; }
-  toast('Analyzing text…');
-  try {
-    const sections = await invoke('text_metrics', { content });
-    showTabbedResult('Text analysis', sections);
-  } catch (e) { toast(friendlyError(e), 'error'); }
 }
 
 // Status-bar counter opens the full analysis (Enter/Space work via role=button).
@@ -4390,7 +4376,7 @@ async function toggleKeywords() {
   }
   const content = await currentDocText();
   if (!content) return;
-  const st = await invoke('doc_stats', { content });
+  const st = await invoke('doc_stats', { content, path: currentFile || '' });
   const words = st.top_words.slice(0, 8).map(w => w.word);
   if (!words.length) return;
   const re = new RegExp('\\b(' + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'gi');
@@ -4931,6 +4917,9 @@ renderVaultList();
 document.getElementById('set-reopen').addEventListener('change', (e) => {
   localStorage.setItem('reopenLast', e.target.checked ? '1' : '');
 });
+document.getElementById('set-send').addEventListener('change', (e) => {
+  localStorage.setItem('analysisSend', e.target.checked ? '1' : '');
+});
 document.getElementById('set-live').addEventListener('change', (e) => {
   localStorage.setItem('liveDefault', e.target.checked ? '1' : '0');
 });
@@ -5432,6 +5421,7 @@ const MENU_ACTIONS = {
   'graph': () => document.getElementById('show-graph').click(),
   'file-types': () => openFileTypes(),
   'settings': () => openSettings(),
+  ...Object.fromEntries(['find', 'replace', 'find-next', 'find-previous'].map(name => [name, () => runFind(name, 'menu')])),
   'shortcuts': () => openCheatsheet(),
   'print': () => printDocument(),
   'mode-read': () => setViewMode('read'),

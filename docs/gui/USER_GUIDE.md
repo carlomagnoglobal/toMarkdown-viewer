@@ -99,7 +99,7 @@ Everything autosaves (debounced, atomic writes). Editing extras:
 - **`#` tag autocomplete** at the caret
 - **Formatting**: Cmd+B bold, Cmd+I italic, Cmd+Shift+X strikethrough, Cmd+Shift+K link; lists auto-continue; Tab indents lists and jumps table cells
 - **Paste** an image → filed into the vault's attachment folder as an `![[embed]]`; paste a URL over selected text → Markdown link
-- **Find & replace**, table skeleton insertion, YAML **Properties** editor, **Rename** with inbound-link rewriting
+- **Find and replace** (see below), table skeleton insertion, YAML **Properties** editor, **Rename** with inbound-link rewriting
 - **Zen mode** (Cmd+Shift+Z) hides the sidebar, tabs, and status bar; **typewriter mode** keeps the caret centered
 
 ## Dropping files into notes
@@ -149,18 +149,67 @@ The sidebar has four panes: **Files · Search · Tags · Tasks**.
   - **Tags** — tags linked to their notes, nested tags to their parents; click a tag to search for it
   - **Properties** — each property, the values that two or more notes share, and the notes; click a property or value to search for it. Tags are left out, as they have their own graph
   - **Tokens** — the 100 most used AI tokens (gpt-4o tokenizer) of the notes, linked when one follows the other, without punctuation, numbers and common words like "the"; click one to highlight its notes in the file tree
+  - **Topics** — notes grouped by what they are about, each group named by its most typical words; click one to highlight its notes in the file tree
+  - **Color by** — in the global and current graphs, color the notes by length, language or reading ease
 - **Note panel** (below the sidebar) — frontmatter properties, tags, backlinks with context, outgoing links, related notes (vector similarity), and unlinked mentions
 - **Tabs** — Cmd+click opens in a new tab; Cmd+W closes; Cmd+1…9 switches; persisted per vault
 - **Daily note** — Cmd+D creates/opens today's note
 
+## Find and replace in a document
+
+| Action | Windows, Linux | macOS |
+| --- | --- | --- |
+| Find | Ctrl+F | Cmd+F |
+| Find and replace | Ctrl+H | Cmd+Option+F |
+| Next / previous | F3 / Shift+F3, or Enter / Shift+Enter in the Find field | the same |
+| Replace this place / all | Enter / Ctrl+Enter in the Replace field | Enter / Cmd+Enter |
+| Close | Esc | Esc |
+
+Also in the **Edit** menu, the command palette and the **Find** button of the editing toolbar. Selected text is used as the text to find.
+
+- All places are highlighted, with a counter ("3 of 12"). **Aa** matches capitals, **Word** finds whole words only.
+- **Find** works while reading, in live editing, in the source and in the visual editor. PDF files and tables keep their own search.
+- **Replace** changes the source, so from reading or live editing it first switches to **Split Source**. Undo (Ctrl+Z) takes back **Replace all** in one step there. In the visual editor of web pages and rich text, each place is a step.
+- To search the whole vault, use Ctrl+Shift+F.
+
+On macOS, **Export RTF** is now Cmd+Option+E.
+
 ## Text analysis & document statistics
 
-Two complementary views, both in the command palette:
+### One document
 
-- **Text Analysis: Tokens & Frequencies** — also opened by **clicking the status-bar counter**. A tabbed overlay:
-  - **Summary** — words, distinct words, characters, spaces, exact **OpenAI (gpt-4o) token count**, **Anthropic/Claude token estimate**, tokenization method
-  - **Words / Characters / Tokens** — complete frequency tables (rank, item, count, share %); nothing truncated; sticky headers and arrow-key tab switching
-- **Document Statistics** — readability (Flesch reading ease, grade level), sentence metrics, top words; pair it with the **Keyword Highlights** toggle to see repetitions in the text
+**Text Analysis** — in the command palette, or click the status-bar counter. The tabs are in groups:
+
+| Group | Tabs |
+| --- | --- |
+| **Overview** | **Summary**: words (in the text, in code, and the rest), characters, exact OpenAI (gpt-4o) tokens, an estimate for Claude, language, sentences, reading ease and time. **Structure**: the length of each section, skipped heading levels, empty and very long sections |
+| **Content** | **Words** and **Characters**. **Key terms**: what the text is about, compared with your vault. **Phrases**: groups of two and three words used more than once. **Names and dates**: found with simple rules, so expect mistakes |
+| **Writing** | **Writing hints**: long sentences and paragraphs, the same word twice in a row, words repeated within a paragraph |
+| **Tokens** | **Tokens**, and **AI size**: tokens of each section, and how much of what an AI model can read the document takes |
+
+Click a word, phrase or name to list its places, and a place, heading or hint to go there. Click a column title to sort. **Filter…** and **Save as CSV…** work on each table.
+
+**Document Statistics** (palette) shows reading ease, sentences and top words; pair it with **Keyword Highlights** to see repetitions in the text. Words are counted without code, links, symbols and properties. Reading ease is for English (Flesch) and Spanish (Szigriszt-Pazos); other languages show "not available".
+
+### The whole vault
+
+Open the **Graph** and choose **Text analysis**. Choose the whole vault, a folder or a tag, and tick **Notes only** to leave other files out.
+
+| Group | Tabs |
+| --- | --- |
+| **Overview** | **Summary**, **Files** by type, **Folders** (click one to analyze only that folder) with the longest and shortest notes, **Languages**, and **Changes**: the size of the vault by week, kept on this computer from your first analysis on |
+| **Health** | **Problems**: links to what does not exist or that fit several notes, notes without links, notes under 50 words, notes without properties. **Similar**: notes with 70% or more of the same text, and paragraphs found in several notes. Nothing is changed or deleted |
+| **Content** | **Words** (click one to search for it), **Characters**, **Key terms**, **Phrases**, and **Compare**: what is typical of a folder, a tag or the open note, and what it lacks |
+| **Tokens** | **Tokens** |
+
+### What can leave this computer
+
+Everything above is worked out on your computer. Two buttons send text to Anthropic, need an API key, and ask you first:
+
+- **Exact Claude tokens** sends the document to count its tokens.
+- **AI review** sends the document (at most its first 40,000 characters) and says what to improve. For a vault, **AI review of the topics** sends key terms and topic names, not the notes.
+
+Once you allow it you are not asked again; turn it off in **Settings**.
 
 ## AI actions
 
