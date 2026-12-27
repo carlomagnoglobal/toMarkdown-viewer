@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use pulldown_cmark::{html, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use syntect::html::{css_for_theme_with_class_style, ClassStyle};
 
-use crate::syntax::{self, escape_html, SYNTAXES};
+use crate::syntax::{self, escape_html};
 
 use to_markdown_mcp::obsidian::{callout, vault, wikilink};
 
@@ -123,7 +123,7 @@ fn mime_for_ext(ext: &str) -> &'static str {
 /// placeholder tags the frontend renders with vendored KaTeX.
 fn apply_inline_syntax(md: &str) -> String {
     let mut out = Vec::new();
-    let mut in_fence = false;
+    let mut fence: Option<(char, usize)> = None; // its sign, and how many
     let mut in_comment = false;
     let mut math_block: Option<Vec<String>> = None;
     for line in md.lines() {
@@ -142,16 +142,23 @@ fn apply_inline_syntax(md: &str) -> String {
             }
             continue;
         }
-        if !in_fence && trimmed == "$$" {
+        if fence.is_none() && trimmed == "$$" {
             math_block = Some(Vec::new());
             continue;
         }
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            in_fence = !in_fence;
+            let sign = trimmed.chars().next().unwrap_or('`');
+            let count = trimmed.chars().take_while(|c| *c == sign).count();
+            match fence {
+                None => fence = Some((sign, count)),
+                // Only the same sign, as many times, ends it.
+                Some((s, n)) if s == sign && count >= n && trimmed[count..].trim().is_empty() => fence = None,
+                _ => {}
+            }
             out.push(line.to_string());
             continue;
         }
-        if in_fence {
+        if fence.is_some() {
             out.push(line.to_string());
             continue;
         }
@@ -214,6 +221,12 @@ fn transform_inline_line(line: &str, in_comment: &mut bool) -> String {
             continue;
         }
         match two.as_str() {
+            // Addresses are left as they are: embedded pictures can end in "==".
+            "](" => {
+                let end = chars[i..].iter().position(|c| *c == ')' || c.is_whitespace()).map_or(chars.len(), |n| i + n);
+                result.extend(&chars[i..end]);
+                i = end;
+            }
             "%%" => {
                 *in_comment = true;
                 i += 2;
@@ -535,9 +548,7 @@ fn transclude_note(link: &wikilink::WikiLink, opts: &RenderOpts, depth: usize) -
 // ---- Markdown → HTML with highlighted code ----
 
 fn highlight_code(code: &str, lang: &str) -> String {
-    let syntax = SYNTAXES
-        .find_syntax_by_token(lang)
-        .unwrap_or_else(|| SYNTAXES.find_syntax_plain_text());
+    let syntax = syntax::syntax_for_token(lang).unwrap_or_else(syntax::plain_text);
     format!("<pre class=\"code\"><code>{}</code></pre>", syntax::highlight(code, syntax))
 }
 
@@ -845,6 +856,10 @@ mod tests {
         // Inline syntax must not fire inside fences.
         let html = render_note("```\n==literal== $a$\n```", &RenderOpts::PLAIN, 0);
         assert!(html.contains("==literal== $a$"));
+        let html = render_note("````\n```\n==literal==\n````\n==mark==", &RenderOpts::PLAIN, 0);
+        assert!(html.contains("==literal==") && html.contains("<mark>mark</mark>"), "{html}");
+        let html = render_note("==![a](data:image/png;base64,aGk==)== [b](https://e.com/?a==b)", &RenderOpts::PLAIN, 0);
+        assert!(html.contains("base64,aGk==\"") && html.contains("?a==b") && html.matches("<mark>").count() == 1, "{html}");
     }
 
     #[test]

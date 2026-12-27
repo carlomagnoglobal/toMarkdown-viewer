@@ -25,8 +25,13 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Scientific data**: HDF5, NetCDF (classic, NetCDF-4 and its text form CDL) and FITS. What is in the file as a list, and each part as a picture or line, as values and with its notes, with sliders for more dimensions
 - **E-mail, calendars and contacts**: messages (.eml, .emlx, Outlook .msg) and mailboxes (.mbox) with their text, pictures, attachments and headers; calendars (.ics, .vcs) as a month with events, tasks and what repeats; contacts (.vcf) with photos. Scripts in messages never run, and pictures from the internet are only loaded when you ask
 - **3D models and CAD drawings**, also embedded in notes: STL, OBJ (with its .mtl), glTF and GLB, COLLADA (.dae), FBX, 3DS, 3MF, PLY, G-code, STEP, IGES and DXF (text form), to turn, zoom, see as wireframe and save as a picture. Of Blender files, the preview saved in them
-- **Tables**: spreadsheets (.xlsx, .xlsm, .xlsb, .xls, .ods), CSV and TSV, SQLite databases, and Parquet, ORC and Avro files, with a row filter; large files open a page at a time
-- **ZIP archives** (.zip, .jar): look at the files inside or extract them; **video and audio** (.mp4, .webm, .mkv, .mov, .avi, .mpeg, .mp3, .wav and more), as far as the system has the codecs, with a clear message when there is nothing to play
+- **Tables**: spreadsheets (.xlsx, .xlsm, .xlsb, .xls, .ods), CSV, TSV, PSV, JSON Lines, fixed-width and ARFF text (also packed, as .csv.gz), SQLite databases, Parquet, ORC, Avro, Arrow and Feather files, NumPy arrays (.npy, .npz) and Hadoop's .seq, with a row filter; large files open a page at a time
+- **Archives and packages**: ZIP, 7z, RAR, TAR and CPIO, also packed with gzip, bzip2, xz, LZMA or zstd; .jar, .apk, .deb, .rpm, .msi, .pkg and disc images (.iso). See what is inside, open a file or extract all. A note tells when a file is not what its name says. Of a macOS .dmg, only its parts are listed; archives with a password need their own app
+- **Programs** (.exe, .dll, .so, .dylib, .wasm): their processor, libraries, sections and functions. They are never run
+- **Data files as a tree**: CBOR, MessagePack, BSON, Protocol Buffers (with the names of a .desc file in the same folder), property lists, Python pickles and Java objects. Pickles and Java objects are only read, never loaded, so nothing in them can run
+- **Jupyter notebooks** (.ipynb) with their text, code, results and pictures
+- **Source code** in more than 200 languages and template formats, with colors
+- **Video and audio** (.mp4, .webm, .mkv, .mov, .avi, .mpeg, .mp3, .wav and more), as far as the system has the codecs, with a clear message when there is nothing to play
 - **Playlists** (.m3u, .m3u8, .pls): their tracks in order; the ones on your computer play in the app, and the text can be edited
 - **Subtitles** (.srt, .vtt, .ass, .ssa, .ttml, .dfxp, .itt, .smi, .scc, .sbv): every text with its times, speaker, colors and styles; the source can be edited
 - **Sheet music** in ABC notation (.abc, and `abc` blocks in notes) and MusicXML (.musicxml, .mxl). LilyPond files (.ly) open as source

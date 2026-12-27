@@ -17,11 +17,18 @@ use to_markdown_mcp::obsidian::{tools as vault_tools, vault as obsidian_vault};
 use to_markdown_mcp::pipeline::convert_any_to_markdown;
 
 mod clipboard_ops;
+mod archives;
 mod blend;
+mod columns;
+mod data_tree;
+mod notebooks;
+mod programs;
+mod records;
 mod books;
 mod tables;
 mod config;
 mod export;
+mod extra_syntaxes;
 mod file_types;
 mod fonts;
 mod image_zoom;
@@ -198,6 +205,7 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         // The frontend loads these itself.
         Some("table") => return Ok(rendered(String::new(), "", "table", false)),
         Some("zip") => return Ok(rendered(String::new(), "", "zip", false)),
+        Some("data") => return Ok(rendered(String::new(), "", "data", false)),
         Some("science") => return Ok(rendered(String::new(), "", "science", false)),
         Some("font") => return Ok(rendered(String::new(), "", "font", false)),
         Some("media") => return Ok(rendered(String::new(), "", "media", false)),
@@ -218,6 +226,13 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         let value = vault_tools::convert_canvas(&p).map_err(|e| e.to_string())?;
         let md = value["markdown"].as_str().unwrap_or_default();
         return Ok(rendered(render_note(md, &opts, 0), md, "canvas", can_edit));
+    }
+
+    if behavior == Some("notebook") {
+        let (source, _) = read_text_lossless(&p)?;
+        if let Some(md) = notebooks::to_markdown(&source) {
+            return Ok(rendered(render_note(&md, &opts, 0), &md, "notebook", false));
+        }
     }
 
     let detected = file_types::detect_file_type_with_content(&p).map_err(|e| e.to_string())?;
@@ -305,6 +320,14 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
     if diagrams::kind_of_file(p).is_some() {
         return Some("diagram");
     }
+    if tables::packed_records(p).is_some() && starts_with(b"\x1f\x8b") {
+        return Some("table");
+    }
+    let head = || {
+        let mut start = Vec::new();
+        let _ = std::fs::File::open(p).and_then(|f| f.take(4096).read_to_end(&mut start));
+        start
+    };
     Some(match file_types::extension_of(p).as_str() {
         "rtf" => "rtf",
         // Web archives hold a page; the frontend takes it out.
@@ -323,10 +346,15 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
             Some(kind) => kind,
             None => return None,
         },
-        "xlsx" | "xlsm" | "xlsb" | "xls" | "xltx" | "xltm" | "xlt" | "ods" | "ots" | "fods" | "parquet" | "orc" | "avro" => "table",
+        "xlsx" | "xlsm" | "xlsb" | "xls" | "xltx" | "xltm" | "xlt" | "ods" | "ots" | "fods" | "parquet" | "orc" | "avro" | "arrow" | "arrows" | "feather" | "ipc" | "npy" | "npz" => "table",
+        "seq" if starts_with(b"SEQ") => "table",
         "db" | "db3" | "sqlite" | "sqlite3" if starts_with(tables::SQLITE_MAGIC) => "table",
-        "csv" | "tsv" => "csv",
-        "zip" | "jar" => "zip",
+        ext if records::EXTENSIONS.contains(&ext) => "csv",
+        "ipynb" => "notebook",
+        // These can also be text: scripts for the linker, and lists of packages.
+        "so" | "pkg" if archives::kind_of(p).is_none() && file_types::looks_like_text(&head()) => return None,
+        ext if archives::EXTENSIONS.contains(&ext) => "zip",
+        ext if data_tree::recognizes(ext, &head()) => "data",
         ext if media::EXTENSIONS.contains(&ext) => "media",
         "m3u" | "m3u8" | "pls" => "playlist",
         ext if subtitles::EXTENSIONS.contains(&ext) => "subtitle",
@@ -356,6 +384,8 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
         "cbz" | "cbr" | "cb7" | "cbt" => "comic",
         "pdf" => "pdf",
         "ps" | "eps" => "postscript",
+        // Programs often have no extension, and libraries end in a version.
+        _ if !file_types::looks_like_text(&head()) && archives::is_program(p) => "zip",
         _ => return None,
     })
 }
@@ -466,19 +496,26 @@ async fn slides_rest(path: String) -> Result<slides::Rest, String> {
     blocking(move || Ok(slides::rest(Path::new(&path)))).await
 }
 
+/// What is in an archive, or what a program's headers say.
 #[tauri::command]
-async fn zip_entries(path: String) -> Result<Vec<tables::Entry>, String> {
-    blocking(move || tables::zip_entries(Path::new(&path))).await
+async fn archive_report(path: String) -> Result<archives::Report, String> {
+    blocking(move || archives::report(Path::new(&path))).await
 }
 
 #[tauri::command]
-async fn zip_view(path: String, index: usize) -> Result<PathBuf, String> {
-    blocking(move || tables::zip_view(Path::new(&path), index)).await
+async fn archive_view(path: String, name: String) -> Result<PathBuf, String> {
+    blocking(move || archives::view(Path::new(&path), &name)).await
 }
 
 #[tauri::command]
-async fn zip_extract(path: String) -> Result<PathBuf, String> {
-    blocking(move || tables::zip_extract(Path::new(&path))).await
+async fn archive_extract(path: String) -> Result<PathBuf, String> {
+    blocking(move || archives::extract(Path::new(&path))).await
+}
+
+/// Binary data (CBOR, pickles, …) as a tree.
+#[tauri::command]
+async fn read_data(path: String) -> Result<data_tree::Data, String> {
+    blocking(move || data_tree::read(Path::new(&path))).await
 }
 
 #[tauri::command]
@@ -522,14 +559,10 @@ fn new_file(path: String, content: String) -> Result<(), String> {
         .map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { "A file with this name already exists".to_string() } else { e.to_string() })
 }
 
-/// Read a text file. Non-UTF-8 text is decoded as Latin-1 for display; the
+/// Read a text file. Text that is not UTF-8 is decoded for display; the
 /// flag is false then, since saving would change its encoding.
 fn read_text_lossless(p: &Path) -> Result<(String, bool), String> {
-    let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
-    Ok(match String::from_utf8(bytes) {
-        Ok(s) => (s, true),
-        Err(e) => (e.as_bytes().iter().map(|&b| b as char).collect(), false),
-    })
+    Ok(file_types::decode_text(std::fs::read(p).map_err(|e| e.to_string())?))
 }
 
 /// Highlighted HTML for the source editor; its text equals `source`.
@@ -2695,7 +2728,7 @@ fn main() {
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
             text_metrics, highlight_markdown, highlight_source, open_external, vault_metrics, cancel_vault_metrics,
             file_stamp, save_document, backup_text, backup_file, read_rtf, parse_rtf, read_document,
-            comic_pages, comic_page, is_cut_off, slides_rest, found_text, media_check, playlist_tracks, read_subtitles, font_info, save_picture, attachment_view, save_attachment, read_table, zip_entries, zip_view, zip_extract, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
+            comic_pages, comic_page, is_cut_off, slides_rest, found_text, media_check, playlist_tracks, read_subtitles, font_info, save_picture, attachment_view, save_attachment, read_table, archive_report, archive_view, archive_extract, read_data, allow_page_assets, open_url, quit, new_file, debug_log, debug_log_path, read_drag_pasteboard,
             word_graph_data, index_vault_words, delta_index_vault_words, word_graph_notes,
             commands::file_ops::duplicate_file, commands::file_ops::create_markdown_note,
             commands::preview::get_file_preview,
@@ -2925,7 +2958,7 @@ mod tests {
             let r = open_file(p.display().to_string(), None, open_as.map(String::from));
             tauri::async_runtime::block_on(r).unwrap()
         };
-        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.chm", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ppt", "slides"), ("a.PPTX", "slides"), ("a.ppsx", "slides"), ("a.odp", "slides"), ("a.fodp", "slides"), ("a.xltx", "table"), ("a.fods", "table"), ("a.pot", "code"), ("a.key", "code"), ("a.numbers", "code"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.srt", "subtitle"), ("a.VTT", "subtitle"), ("a.ass", "subtitle"), ("a.dfxp", "subtitle"), ("a.smi", "code"), ("a.scc", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code"), ("a.h5", "science"), ("a.HDF5", "science"), ("a.fits", "science"), ("a.cdl", "science"), ("a.nc", "code"), ("a.fit", "code"), ("a.gpx", "diagram"), ("a.kml", "diagram"), ("a.gml", "code"), ("a.wkt", "code"), ("a.eml", "mail"), ("a.MBOX", "mail"), ("a.msg", "code"), ("a.ics", "calendar"), ("a.vcf", "contacts")] {
+        for (name, kind) in [("a.html", "html"), ("a.kepub.epub", "ebook"), ("a.KFX", "ebook"), ("a.chm", "ebook"), ("a.cbr", "comic"), ("a.cb7", "comic"), ("a.CBT", "comic"), ("a.odt", "word"), ("a.ppt", "slides"), ("a.PPTX", "slides"), ("a.ppsx", "slides"), ("a.odp", "slides"), ("a.fodp", "slides"), ("a.xltx", "table"), ("a.fods", "table"), ("a.pot", "code"), ("a.key", "code"), ("a.numbers", "code"), ("a.ott", "word"), ("a.svg", "image"), ("a.bmp", "image"), ("a.ico", "image"), ("a.HEIC", "image"), ("a.jxl", "image"), ("a.psd", "image"), ("a.ttf", "font"), ("a.woff2", "font"), ("a.xlsx", "table"), ("a.orc", "table"), ("a.avro", "table"), ("a.csv", "csv"), ("a.zip", "zip"), ("a.mp4", "media"), ("a.AVI", "media"), ("a.mpeg", "media"), ("a.m3u8", "playlist"), ("a.pls", "playlist"), ("a.abc", "diagram"), ("a.musicxml", "diagram"), ("a.ly", "code"), ("a.srt", "subtitle"), ("a.VTT", "subtitle"), ("a.ass", "subtitle"), ("a.dfxp", "subtitle"), ("a.smi", "code"), ("a.scc", "code"), ("a.pdf", "pdf"), ("a.ps", "postscript"), ("a.dvi", "dvi"), ("a.docm", "word"), ("a.dot", "word"), ("a.mhtm", "html"), ("a.tex", "code"), ("a.xml", "code"), ("a.h5", "science"), ("a.HDF5", "science"), ("a.fits", "science"), ("a.cdl", "science"), ("a.nc", "code"), ("a.fit", "code"), ("a.gpx", "diagram"), ("a.kml", "diagram"), ("a.gml", "code"), ("a.wkt", "code"), ("a.eml", "mail"), ("a.MBOX", "mail"), ("a.msg", "code"), ("a.ics", "calendar"), ("a.vcf", "contacts"), ("a.7z", "zip"), ("a.tar.gz", "zip"), ("a.DEB", "zip"), ("a.wasm", "zip"), ("a.so", "code"), ("a.jsonl", "csv"), ("a.psv", "csv"), ("a.csv.gz", "zip"), ("a.arrow", "table"), ("a.npy", "table"), ("a.seq", "code"), ("a.cbor", "data"), ("a.pkl", "data"), ("a.pb", "code"), ("a.ser", "code"), ("a.plist", "code"), ("a.ipynb", "code"), ("a.hbs", "code")] {
             assert_eq!(open(name, b"x", None).kind, kind, "{name}");
         }
         let rtf = open("a.rtf", br"{\rtf1 one two\par}", None);
@@ -2939,6 +2972,11 @@ mod tests {
         assert_eq!(open("a.msg", b"From: a@b.c\nSubject: x\n\nhi", None).kind, "mail");
         assert_eq!(open("a.msg", b"string name\nint32 x # from: a\n", None).kind, "code");
         assert_eq!(open("a.vcf", b"##fileformat=VCFv4.2\n", None).kind, "code");
+        assert_eq!(open("a.csv.gz", b"\x1f\x8b\x08", None).kind, "table");
+        assert_eq!(open("a.plist", b"bplist00", None).kind, "data");
+        assert_eq!(open("a.pb", b"\x0a\x01a", None).kind, "data");
+        assert_eq!(open("tool", b"\x7fELF\x02\x01\x01\0", None).kind, "zip");
+        assert_eq!(open("a.ipynb", b"{\"cells\":[]}", None).kind, "notebook");
         let mail = open("a.eml", b"From: a@b.c\n\nhi", None);
         assert_eq!((mail.kind, mail.editable), ("mail", true));
         for start in [&b"CDF\x01"[..], b"\x89HDF\r\n", b"netcdf a {}"] {

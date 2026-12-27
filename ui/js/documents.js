@@ -12,18 +12,19 @@ const htmlTabs = document.getElementById('html-tabs');
 // ---- File types: how each extension opens ----
 const BEHAVIORS = {
   auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX',
-  html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', slides: 'Presentation', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'CSV table',
-  table: 'Spreadsheet or database', zip: 'ZIP archive', media: 'Video or audio', playlist: 'Playlist', subtitle: 'Subtitles',
+  html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', slides: 'Presentation', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'Table of text (CSV, JSON Lines)',
+  table: 'Spreadsheet or database', zip: 'Archive, package or program', data: 'Binary data (tree)', notebook: 'Notebook', media: 'Video or audio', playlist: 'Playlist', subtitle: 'Subtitles',
   diagram: 'Diagram, map, 3D model or sheet music', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', science: 'Scientific data', mail: 'E-mail', calendar: 'Calendar', contacts: 'Contacts', hex: 'Binary (hex)', external: 'Default app of the system',
 };
 const KNOWN_TYPES = {
-  markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv'],
-  table: ['xlsx', 'xlsm', 'xlsb', 'xls', 'xltx', 'xltm', 'xlt', 'ods', 'ots', 'fods', 'numbers', 'parquet', 'orc', 'avro', 'sqlite', 'sqlite3', 'db', 'db3'], zip: ['zip', 'jar'],
+  markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv', 'psv', 'jsonl', 'ndjson', 'json-seq', 'fwf', 'arff'],
+  table: ['xlsx', 'xlsm', 'xlsb', 'xls', 'xltx', 'xltm', 'xlt', 'ods', 'ots', 'fods', 'numbers', 'parquet', 'orc', 'avro', 'arrow', 'arrows', 'feather', 'npy', 'npz', 'seq', 'sqlite', 'sqlite3', 'db', 'db3'], zip: ['zip', 'jar', 'war', 'apk', 'aab', 'ipa', 'whl', '7z', 'rar', 'tar', 'tgz', 'tbz2', 'txz', 'gz', 'bz2', 'xz', 'zst', 'lzma', 'cpio', 'deb', 'rpm', 'iso', 'msi', 'pkg', 'dmg', 'exe', 'dll', 'so', 'dylib', 'appimage', 'wasm'],
+  data: ['cbor', 'msgpack', 'bson', 'pb', 'desc', 'pkl', 'pickle', 'ser'], notebook: ['ipynb'],
   media: ['mp4', 'm4v', 'mov', '3gp', 'webm', 'mkv', 'avi', 'mpeg', 'mpg', 'ogv', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'wav'], playlist: ['m3u', 'm3u8', 'pls'],
   subtitle: ['srt', 'vtt', 'ass', 'ssa', 'ttml', 'dfxp', 'itt', 'smi', 'sami', 'scc', 'sbv'],
   code: ('py js mjs cjs ts tsx jsx c h cpp cc cxx hpp cs java kt kts scala go rs swift rb php pl lua r jl dart ex exs erl hs clj lisp el '
     + 'sh bash zsh fish ps1 bat cmd sql pkb pks pls json jsonc yaml yml toml ini cfg conf env properties css scss less vue svelte '
-    + 'gradle groovy cmake makefile dockerfile jenkinsfile tf proto graphql vb vbs asm diff patch ly').split(' '),
+    + 'gradle groovy cmake makefile dockerfile jenkinsfile tf proto graphql vb vbs asm diff patch ly abap ahk apex au3 forth hx m4 rexx vala wren astro ejs hbs handlebars liquid mustache pug ion ron json5 jsonld').split(' '),
   xml: ['xml', 'xsd', 'xsl', 'xslt', 'rss', 'atom', 'wsdl', 'plist', 'xaml', 'csproj', 'pom'],
   latex: ['tex', 'cls', 'sty', 'bib', 'bst', 'ltx', 'dtx'],
   diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'gpx', 'kml', 'kmz', 'gml', 'wkt', 'stl', 'obj', 'gltf', 'glb', 'dae', 'fbx', '3ds', '3mf', 'ply', 'gcode', 'step', 'stp', 'iges', 'igs', 'dxf', 'abc', 'musicxml', 'mxl'],
@@ -552,7 +553,7 @@ function htmlToRtf(root, head) {
 }
 
 // ---- Readers ----
-const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'slides', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'media', 'playlist', 'subtitle', 'font', 'science', 'mail', 'calendar', 'contacts'];
+const VIEWER_KINDS = ['pdf', 'postscript', 'dvi', 'djvu', 'djvutext', 'latexpdf', 'word', 'slides', 'ebook', 'comic', 'html', 'csv', 'table', 'zip', 'data', 'media', 'playlist', 'subtitle', 'font', 'science', 'mail', 'calendar', 'contacts'];
 let viewer = null; // { close, next?, prev?, bar } of the reader on screen
 function closeViewer() {
   try { viewer?.close?.(); } catch (e) { console.warn(e); }
@@ -605,7 +606,7 @@ async function openViewer(kind, path) {
   const current = () => viewer === mine;
   if (kind !== 'html') viewerWrap.innerHTML = `<div class="viewer-note">${['word', 'slides', 'latexpdf', 'djvu'].includes(kind) || [...CALIBRE_TYPES, ...OFFICE_TABLES].includes(typeKey(path)) ? 'Converting' : 'Opening'}…</div>`;
   try {
-    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, slides: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openZip, media: openMedia, playlist: openPlaylist, subtitle: openSubtitles, font: openFont, science: openScience, mail: openMail, calendar: openCalendar, contacts: openContacts }[kind];
+    const open = { pdf: openPdf, postscript: openPdf, dvi: openPdf, djvu: openPdf, djvutext: openDjvuText, latexpdf: openPdf, word: openPdf, slides: openPdf, ebook: openEbook, comic: openComic, html: openPreview, csv: openTable, table: openTable, zip: openArchive, data: openData, media: openMedia, playlist: openPlaylist, subtitle: openSubtitles, font: openFont, science: openScience, mail: openMail, calendar: openCalendar, contacts: openContacts }[kind];
     await open(path, mine, current, kind);
     if (current() && ['ebook', 'comic'].includes(kind) && (mine.incomplete || await invoke('is_cut_off', { path })) && current()) {
       const warning = document.createElement('div');
@@ -729,35 +730,6 @@ async function openTable(path, me, current) {
     clearFilter: () => { filter = ''; page = 1; return show(); },
     filtered: () => !!filter,
   });
-}
-
-async function openZip(path, me, current) {
-  const entries = await invoke('zip_entries', { path });
-  if (!current()) return;
-  const box = document.createElement('div');
-  box.className = 'table-view';
-  box.innerHTML = '<div class="table-scroll"><table class="zip"><thead><tr><th>Name</th><th>Size</th><th>Packed</th><th>Modified</th></tr></thead><tbody></tbody></table></div>';
-  box.querySelector('tbody').append(...entries.map((e, i) => ({ ...e, i })).filter(e => !e.dir).map(e => {
-    const tr = document.createElement('tr'), open = document.createElement('button');
-    open.textContent = e.name;
-    open.title = e.encrypted ? 'Protected with a password' : 'Open a read-only copy';
-    open.disabled = e.encrypted;
-    open.onclick = async () => { try { await openInNewTab(await invoke('zip_view', { path, index: e.i })); } catch (err) { showError(String(err)); } };
-    const cells = ['', formatFileSize(e.size), formatFileSize(e.packed), e.modified].map(text => { const td = document.createElement('td'); td.textContent = text; return td; });
-    cells[0].append(open);
-    tr.append(...cells);
-    return tr;
-  }));
-  viewerWrap.replaceChildren(box);
-  const files = entries.filter(e => !e.dir);
-  me.note = `${files.length.toLocaleString()} ${files.length === 1 ? 'file' : 'files'}, ${formatFileSize(files.reduce((sum, e) => sum + e.size, 0))}`;
-  me.extract = async () => {
-    try {
-      const folder = await invoke('zip_extract', { path });
-      toast('Extracted to ' + folder);
-      await refreshTree();
-    } catch (e) { showError(String(e)); }
-  };
 }
 
 const AUDIO_TYPES = ['mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'wav'];
@@ -1631,7 +1603,7 @@ function renderDocBar() {
   else if (VIEWER_KINDS.includes(docKind)) bar = 'viewer';
   else if (docKind === 'image' && typeKey(currentFile) === 'svg') bar = 'picture';
   else if (docKind === 'code' && docEditable) bar = textKind();
-  else if (['code', 'canvas', 'rtf'].includes(docKind)) bar = 'readCode';
+  else if (['code', 'canvas', 'notebook', 'rtf'].includes(docKind)) bar = 'readCode';
   docBar.hidden = !bar;
   docBar.dataset.bar = bar || '';
   docBar.replaceChildren(...(bar ? BARS[bar]().map(barRow) : []));
