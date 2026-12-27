@@ -12,12 +12,12 @@ const htmlTabs = document.getElementById('html-tabs');
 // ---- File types: how each extension opens ----
 const BEHAVIORS = {
   auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX',
-  html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', slides: 'Presentation', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'Table of text (CSV, JSON Lines)',
+  wiki: 'Wiki page (MediaWiki)', html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', slides: 'Presentation', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'Table of text (CSV, JSON Lines)',
   table: 'Spreadsheet or database', zip: 'Archive, package or program', data: 'Binary data (tree)', notebook: 'Notebook', media: 'Video or audio', playlist: 'Playlist', subtitle: 'Subtitles',
   diagram: 'Diagram, map, 3D model or sheet music', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', science: 'Scientific data', mail: 'E-mail', calendar: 'Calendar', contacts: 'Contacts', hex: 'Binary (hex)', external: 'Default app of the system',
 };
 const KNOWN_TYPES = {
-  markdown: ['md', 'markdown'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv', 'psv', 'jsonl', 'ndjson', 'json-seq', 'fwf', 'arff'],
+  markdown: ['md', 'markdown'], wiki: ['wiki', 'wikitext', 'mediawiki', 'mw'], text: ['txt', 'text', 'log', 'nfo'], csv: ['csv', 'tsv', 'psv', 'jsonl', 'ndjson', 'json-seq', 'fwf', 'arff'],
   table: ['xlsx', 'xlsm', 'xlsb', 'xls', 'xltx', 'xltm', 'xlt', 'ods', 'ots', 'fods', 'numbers', 'parquet', 'orc', 'avro', 'arrow', 'arrows', 'feather', 'npy', 'npz', 'seq', 'sqlite', 'sqlite3', 'db', 'db3'], zip: ['zip', 'jar', 'war', 'apk', 'aab', 'ipa', 'whl', '7z', 'rar', 'tar', 'tgz', 'tbz2', 'txz', 'gz', 'bz2', 'xz', 'zst', 'lzma', 'cpio', 'deb', 'rpm', 'iso', 'msi', 'pkg', 'dmg', 'exe', 'dll', 'so', 'dylib', 'appimage', 'wasm'],
   data: ['cbor', 'msgpack', 'bson', 'pb', 'desc', 'pkl', 'pickle', 'ser'], notebook: ['ipynb'],
   media: ['mp4', 'm4v', 'mov', '3gp', 'webm', 'mkv', 'avi', 'mpeg', 'mpg', 'ogv', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'wav'], playlist: ['m3u', 'm3u8', 'pls'],
@@ -60,7 +60,23 @@ const openOnceAs = new Map(); // path → behavior for the next open only
 function behaviorFor(path) {
   const once = openOnceAs.get(path);
   openOnceAs.delete(path);
-  return once || fileTypes()[typeKey(path)] || 'auto';
+  return once || textFormats()[path] || fileTypes()[typeKey(path)] || 'auto';
+}
+// A .txt file can hold several formats. The app looks at its text; what the
+// user chose for a file goes first.
+const TEXT_FORMATS = { text: 'Plain text', markdown: 'Markdown', wiki: 'Wiki page', csv: 'Table (CSV, TSV)' };
+const isTxt = (path) => ['txt', 'text'].includes(typeKey(path));
+function textFormats() { try { return JSON.parse(localStorage.getItem('textFormats') || '{}'); } catch { return {}; } }
+function formatSelect() {
+  const select = barSelect('What this text file holds', Object.entries(TEXT_FORMATS).map(([value, label]) => [value, 'As: ' + label]), async (value) => {
+    const file = currentFile, all = Object.entries(textFormats()).filter(([path]) => path !== file);
+    localStorage.setItem('textFormats', JSON.stringify(Object.fromEntries([...all.slice(-299), [file, value]])));
+    if (!(await openFile(file, false))) { renderDocBar(); return; } // not saved, so still as before
+    // Ready to edit, as notes open.
+    if (docKind === 'markdown' && viewMode === 'read' && docEditable && currentFolder && liveDefaultOn()) await setViewMode('live');
+  });
+  select.value = docKind in TEXT_FORMATS ? docKind : 'text';
+  return select;
 }
 const typesOverlay = document.getElementById('types-overlay');
 function treeTypes() {
@@ -93,7 +109,7 @@ function fileTypeRow(type, chosen) {
   row.className = 'type-row' + (chosen[type] ? ' changed' : '');
   const select = document.createElement('select');
   for (const [value, label] of Object.entries(BEHAVIORS))
-    select.add(new Option(value === 'auto' ? `Automatic (${BEHAVIORS[knownType(type)] || 'by content'})` : label, value));
+    select.add(new Option(value === 'auto' ? `Automatic (${!isTxt(type) && BEHAVIORS[knownType(type)] || 'by content'})` : label, value));
   select.value = chosen[type] || 'auto';
   select.onchange = () => {
     const types = fileTypes();
@@ -1455,7 +1471,7 @@ const BARS = {
     [viewer?.scripts ? 'Stop scripts' : 'Run scripts', 'Page scripts are off unless you turn them on', () => viewer?.toggleScripts()],
     ['Open in browser', 'Open in the default browser', DEFAULT_APP[2]], ['Print', 'Print', () => printDocument()], ['Duplicate', 'Duplicate this file', () => duplicateFile()]]],
   markdown: () => [[
-    SAVE, ...undoButtons(), '|',
+    ...(viewMode === 'read' ? [['Edit', `Edit this file (${MOD}+E)`, () => setViewMode('live')]] : [SAVE, ...undoButtons()]), '|',
     barSelect('Paragraph style', [['', 'Style'], ['0', 'Normal'], ...[1, 2, 3, 4, 5, 6].map(n => [String(n), `Heading ${n}`])], (v) => { if (v) mdHeading(+v); docBar.querySelector('[data-id=style]').value = ''; }, 'style'),
     ['<b>B</b>', 'Bold (Ctrl+B)', () => mdWrap('**')], ['<i>I</i>', 'Italic (Ctrl+I)', () => mdWrap('*')], ['<s>S</s>', 'Strikethrough', () => mdWrap('~~')],
     ['<code>&lt;/&gt;</code>', 'Inline code', () => mdWrap('`')], ['<mark>ab</mark>', 'Highlight', () => mdWrap('==')], '|',
@@ -1463,6 +1479,22 @@ const BARS = {
     ['Link', 'Web link', () => mdWrap('[', '](url)')], ['[[ ]]', 'Link to a note', () => mdWrap('[[', ']]')], ['Picture', 'Picture link', () => mdWrap('![', '](picture.png)')],
     ['Table', 'Insert a table', () => mdInsert('\n| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n')],
     ['Code block', 'Insert a code block', () => mdWrap('\n```\n', '\n```\n')], ['Line', 'Horizontal line', () => mdInsert('\n\n---\n\n')], ['Math', 'Formula', () => mdWrap('$')], diagramMenu(), '|', ['Find', `Find and replace (${MOD}+F)`, () => openFind()]]],
+  // Wikitext: shown for wiki pages only, while reading too.
+  wiki: () => [[
+    viewMode === 'read' ? ['Edit', `Edit the source (${MOD}+E)`, () => setViewMode('split')] : ['Reading', `Back to the finished page (${MOD}+E)`, () => setViewMode('read')],
+    ...(viewMode === 'split' ? [SAVE, ...undoButtons()] : []), '|',
+    barSelect('Heading', [['', 'Style'], ['0', 'Normal'], ...[2, 3, 4, 5, 6].map(n => [String(n), `Heading ${n}`])], (v) => { docBar.querySelector('[data-id=style]').value = ''; if (v) wikiEdit(() => wikiHeading(+v))(); }, 'style'),
+    ['<b>B</b>', `Bold (${MOD}+B)`, wikiEdit(() => mdWrap("'''"))], ['<i>I</i>', `Italic (${MOD}+I)`, wikiEdit(() => mdWrap("''"))], ['<s>S</s>', 'Strikethrough', wikiEdit(() => mdWrap('<s>', '</s>'))],
+    ['<code>&lt;/&gt;</code>', 'Code in the text', wikiEdit(() => mdWrap('<code>', '</code>'))], '|',
+    ['• List', 'Bulleted list', wikiEdit(() => wikiPrefix('*'))], ['1. List', 'Numbered list', wikiEdit(() => wikiPrefix('#'))],
+    ['⇤', 'List item one level up', wikiEdit(() => wikiLevel(-1))], ['⇥', 'List item one level down, or indent the text', wikiEdit(() => wikiLevel(1))],
+    ['❝ Quote', 'Quote', wikiEdit(() => mdWrap('<blockquote>', '</blockquote>'))], '|',
+    ['[[ ]]', 'Link to a page', wikiEdit(() => mdWrap('[[', ']]'))], ['Link', 'Web link', wikiEdit(() => mdWrap('[https://example.org ', ']'))],
+    ['Picture', 'Picture with a caption', wikiEdit(() => mdWrap('[[File:', '|thumb|Caption]]'))],
+    ['Table', 'Insert a table', wikiEdit(() => mdInsert('\n{| class="wikitable"\n|+ Caption\n|-\n! Column 1 !! Column 2 !! Column 3\n|-\n|  ||  || \n|-\n|  ||  || \n|}\n'))],
+    ['{{ }}', 'Template', wikiEdit(() => mdWrap('{{', '}}'))], ['Reference', 'Reference, listed at the end of the page', wikiEdit(() => mdWrap('<ref>', '</ref>'))],
+    barMenu('Insert', 'More parts of a wiki page', () => WIKI_PARTS.map(([label, before, after]) => ({ label, run: wikiEdit(() => after === undefined ? mdInsert(before) : mdWrap(before, after)) }))),
+    '|', ['Find', `Find and replace (${MOD}+F)`, () => openFind()], ...(viewMode === 'split' ? [wrapButton()] : [['Copy all', 'Copy the source', copyAll]]), DEFAULT_APP]],
   // Notepad: its menus.
   text: () => [[
     barMenu('File', 'File menu', [
@@ -1589,15 +1621,19 @@ function renderDocBar() {
   if (!currentFile) bar = null;
   else if (viewMode === 'rich') bar = docKind;
   else if (viewMode === 'live') bar = 'markdown';
-  else if (viewMode === 'split') bar = textKind() || (docKind === 'markdown' ? 'markdown' : 'code');
+  else if (viewMode === 'split') bar = textKind() || (['markdown', 'wiki'].includes(docKind) ? docKind : 'code');
   else if (docKind === 'html') bar = 'preview';
+  else if (docKind === 'wiki') bar = docEditable ? 'wiki' : 'readCode';
   else if (VIEWER_KINDS.includes(docKind)) bar = 'viewer';
   else if (docKind === 'image' && typeKey(currentFile) === 'svg') bar = 'picture';
   else if (docKind === 'code' && docEditable) bar = textKind();
   else if (['code', 'canvas', 'notebook', 'rtf'].includes(docKind)) bar = 'readCode';
+  // Notes have no bar while reading, but here it tells what the file is taken for.
+  if (!bar && currentFile && isTxt(currentFile) && docKind === 'markdown') bar = docEditable ? 'markdown' : 'readCode';
   docBar.hidden = !bar;
   docBar.dataset.bar = bar || '';
   docBar.replaceChildren(...(bar ? BARS[bar]().map(barRow) : []));
+  if (bar && isTxt(currentFile) && docKind !== 'hex') docBar.lastChild.append(formatSelect());
   const views = !currentFile ? null : DOC_VIEWS[docKind] ? DOC_VIEWS[docKind] : textKind() === 'xml' ? DOC_VIEWS.xml : null;
   htmlTabs.hidden = !views;
   htmlTabs.replaceChildren(...(views || []).map(([mode, label, title]) => {
@@ -1659,7 +1695,20 @@ function replaceText(el, from, to, text, selectFrom = from + text.length, select
   el.setSelectionRange(selectFrom, selectTo);
 }
 // The source editor, or the paragraph being edited in live mode.
+// From the reading view: opens the source at the selected text. Without a place
+// to work on, nothing is written: the cursor would be at the start.
+async function openAtSelection() {
+  const text = String(document.getSelection() || '').trim();
+  await setViewMode('split');
+  if (viewMode !== 'split') return false;
+  const at = text ? editor.value.indexOf(text) : -1;
+  if (at < 0 || editor.value.includes(text, at + 1)) { toast('Place the cursor in the source, then choose it again'); return false; }
+  goToLine(editor.value.slice(0, at).split('\n').length);
+  editor.setSelectionRange(at, at + text.length);
+  return true;
+}
 async function mdTarget() {
+  if (viewMode === 'read') return await openAtSelection() ? editor : null;
   if (viewMode === 'split') return editor;
   if (!activeBlockEl) {
     appendBlock();
@@ -1733,7 +1782,7 @@ function codeMove(step) {
 const COMMENTS = {
   '#': 'sh bash zsh py rb pl yaml yml toml conf cfg ini service env r jl ps1 tf mk makefile dockerfile jenkinsfile properties gitignore',
   '--': 'sql pkb pks pls plsql lua hs elm', '%': 'tex sty cls bib bst ltx dtx erl ps', ';': 'asm clj lisp el', "'": 'vb vbs bas', 'REM ': 'bat cmd',
-  '<!-- ': 'html htm xhtml xml xsd xsl xslt svg vue', '/* ': 'css',
+  '<!-- ': 'html htm xhtml xml xsd xsl xslt svg vue wiki wikitext mediawiki mw', '/* ': 'css',
 };
 function codeComment() {
   const type = typeKey(currentFile);
@@ -1825,9 +1874,31 @@ for (const event of ['input', 'keyup', 'click', 'focus', 'select']) document.get
 document.addEventListener('keydown', (e) => {
   if (viewMode !== 'split' || docKind === 'markdown' || e.altKey || e.shiftKey) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
-  const run = mod ? { g: codeGoTo }[key] : { f5: textKind() === 'text' && insertDate }[key];
+  const run = mod ? { g: codeGoTo, ...(docKind === 'wiki' ? { b: () => mdWrap("'''"), i: () => mdWrap("''") } : {}) }[key] : { f5: textKind() === 'text' && insertDate }[key];
   if (run) { e.preventDefault(); run(); }
 });
+
+// ---- Wikitext bar actions ----
+const WIKI_PARTS = [
+  ['Category', '[[Category:', ']]'], ['Template with values', '\n{{', '\n| name = \n| value = \n}}\n'], ['Formula', '<math>', '</math>'],
+  ['Code block', '\n<syntaxhighlight lang="python">\n', '\n</syntaxhighlight>\n'], ['Gallery', '\n<gallery>\nFile:', '|Caption\n</gallery>\n'],
+  ['Text without markup', '<nowiki>', '</nowiki>'], ['Comment', '<!-- ', ' -->'], ['Condition', '{{#if: ', ' | shown if it has text | shown if it is empty }}'],
+  ['List of references', '\n== References ==\n<references />\n'], ['Horizontal line', '\n----\n'], ['Redirect to a page', '#REDIRECT [[', ']]'],
+];
+const wikiEdit = (run) => async () => { if (viewMode === 'split' || await openAtSelection()) run(); };
+const wikiHeading = (level) => mapLines(editor, lines => lines.map(l => {
+  const text = l.replace(/^(=+)\s*(.*?)\s*=+\s*$/, '$2'), marks = '='.repeat(level);
+  return level && text.trim() ? `${marks} ${text.trim()} ${marks}` : text;
+}));
+const wikiPrefix = (mark) => mapLines(editor, lines => {
+  const on = lines.some(l => l.trim()) && lines.every(l => !l.trim() || l.startsWith(mark));
+  return lines.map(l => !l.trim() && lines.length > 1 ? l : on ? l.slice(1).trimStart() : `${mark} ${l.replace(/^[*#:;]+\s*/, '')}`);
+});
+const wikiLevel = (by) => mapLines(editor, lines => lines.map(l => {
+  const marks = l.match(/^[*#:;]*/)[0];
+  if (by < 0) return marks.length > 1 ? l.slice(1) : l.slice(marks.length).trimStart();
+  return !l.trim() ? l : marks ? marks.at(-1) + l : ': ' + l;
+}));
 
 // ---- XML and JSON bar actions ----
 const XML_NAME = /^[\p{L}_:][\p{L}\p{N}_:.-]*$/u;

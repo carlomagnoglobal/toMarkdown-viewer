@@ -18,7 +18,7 @@ impl Format {
         match ext.as_deref() {
             Some("md" | "markdown" | "mdown" | "mkd" | "mdx" | "qmd" | "rmd") => Format::Markdown,
             None if path.is_empty() => Format::Markdown,
-            None | Some("txt" | "text" | "log" | "rst" | "adoc" | "asciidoc" | "org" | "tex") => Format::Plain,
+            None | Some("txt" | "text" | "log" | "rst" | "adoc" | "asciidoc" | "org" | "tex" | "wiki" | "wikitext" | "mediawiki" | "mw") => Format::Plain,
             Some("html" | "htm" | "xhtml") => Format::Html,
             _ => Format::Code,
         }

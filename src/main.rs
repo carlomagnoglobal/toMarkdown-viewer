@@ -27,6 +27,8 @@ mod records;
 mod books;
 mod corpus;
 mod prose;
+mod wikitext;
+mod text_format;
 mod text_analysis;
 mod tables;
 mod config;
@@ -122,7 +124,7 @@ struct Rendered {
     words: usize,
     chars: usize,
     read_minutes: usize,
-    /// "markdown", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
+    /// "markdown", "wiki", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
     /// "comic", "playlist", "subtitle", "pdf", "postscript", "dvi", "djvu", "djvutext", "latexpdf", "word", "slides", "table",
     /// "csv", "zip", "font", "science", "mail", "calendar", "contacts" or "media".
     kind: &'static str,
@@ -179,6 +181,10 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         Some("csv") => {
             let (source, utf8) = read_text_lossless(&p)?;
             return Ok(rendered(String::new(), &source, "csv", can_edit && utf8));
+        }
+        Some("wiki") => {
+            let (source, utf8) = read_text_lossless(&p)?;
+            return Ok(rendered(render::render_wiki(&source, &page_title(&p), &opts), &source, "wiki", can_edit && utf8));
         }
         Some("diagram") => {
             let kind = diagrams::guess_kind(&p);
@@ -333,6 +339,13 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
     };
     Some(match file_types::extension_of(p).as_str() {
         "rtf" => "rtf",
+        "txt" | "text" => return text_format::of_file(p),
+        // ".mw" is also a worksheet of Maple, in XML.
+        ext if wikitext::EXTENSIONS.contains(&ext) => {
+            let head = head();
+            if !file_types::looks_like_text(&head) || (ext == "mw" && String::from_utf8_lossy(&head).trim_start_matches('\u{feff}').trim_start().starts_with("<?xml")) { return None; }
+            "wiki"
+        }
         // Web archives hold a page; the frontend takes it out.
         "html" | "htm" | "xhtml" | "mht" | "mhtm" | "mhtml" => "html",
         // Many programs save RTF under Word's names.
@@ -878,6 +891,9 @@ fn resolve_link(root: Option<String>, href: String, from: String) -> Result<Stri
             }
         }
     }
+    if let Some(page) = (!is_url).then(|| wikitext::find_page(Path::new(&from), root.as_deref().map(Path::new), &percent_decode(path))).flatten() {
+        return Ok(page.to_string_lossy().into_owned());
+    }
     match root {
         Some(root) if !is_url => resolve_wikilink(root, percent_decode(path), from).map_err(|_| missing()),
         _ => Err(missing()),
@@ -1187,6 +1203,19 @@ fn render_markdown(md: String, vault_root: Option<String>, file_path: Option<Str
         vault_root: vault_root.as_deref().map(Path::new),
     };
     render::render_document(&md, &opts)
+}
+
+/// The name of a wiki page, from its file.
+fn page_title(path: &Path) -> String {
+    path.file_stem().map(|s| s.to_string_lossy().replace('_', " ")).unwrap_or_default()
+}
+
+/// Wikitext for the preview next to its source.
+#[tauri::command]
+async fn render_wiki(source: String, vault_root: Option<String>, file_path: String) -> String {
+    let path = Path::new(&file_path);
+    let opts = RenderOpts { file_dir: path.parent(), vault_root: vault_root.as_deref().map(Path::new) };
+    render::render_wiki(&source, &page_title(path), &opts)
 }
 
 /// Split a document into lossless blocks and render each — the live editor's
@@ -2697,7 +2726,7 @@ fn main() {
             watch_tree, watch_file, export_html, read_text_file,
             note_info, vault_overview, vault_search, vault_tasks,
             resolve_wikilink, resolve_link, graph_data, tag_graph, property_graph, token_graph, quick_list, wikilink_complete,
-            read_source, save_file, render_markdown, toggle_task, flip_task,
+            read_source, save_file, render_markdown, render_wiki, toggle_task, flip_task,
             create_note, rename_note, set_frontmatter, paste_image, store_attachment, store_url_attachment, tag_list,
             scan_external_links, localize_link,
             related_notes, semantic_search, set_api_key, ai_action, syntax_css,

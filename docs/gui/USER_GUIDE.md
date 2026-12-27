@@ -174,6 +174,24 @@ Also in the **Edit** menu, the command palette and the **Find** button of the ed
 
 On macOS, **Export RTF** is now Cmd+Option+E.
 
+## Wiki pages (wikitext)
+
+Files in the markup of MediaWiki, the software of Wikipedia (.wiki, .wikitext, .mediawiki, .mw), open as a finished page. **Edit** (Ctrl+E) shows the source with a preview next to it.
+
+The **wiki tool bar** is shown for wiki pages only, also while reading: headings, bold (Ctrl+B), italic (Ctrl+I), lists and their levels, links, pictures, tables, templates and references. **Insert** has more, such as categories, galleries and conditions. While reading, select a text first and the button works on it in the source.
+
+- Links between pages open the file with that name, next to the page or elsewhere in the vault. Capitals do not matter, and `_` is a space.
+- References are numbered and lead to their text and back. Categories are listed at the end.
+- **Templates** are in the wiki, not in the file, so they are shown by their name and values. `#if`, `#ifeq` and `#switch` are worked out; parameters such as `{{{1|default}}}` show their default. Other functions are shown as they are written.
+- Colors chosen in the page are left out, as they are made for a white background.
+- If your .wiki files are of another kind of wiki, choose **Plain text** for that extension in the file type settings.
+
+## Text files (.txt)
+
+A .txt file can hold plain text, Markdown, a wiki page or a table (CSV or TSV). The app looks at the text and opens it as what it is; when the signs are not clear, it stays plain text. **As: …** in the tool bar changes it, and the app remembers your choice for that file. The file itself is not changed.
+
+To always see .txt files as plain text, choose **Plain text** for `txt` in the file type settings.
+
 ## Text analysis & document statistics
 
 ### One document
