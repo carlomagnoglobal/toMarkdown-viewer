@@ -53,12 +53,12 @@ function archiveFiles(path, entries) {
   addInParts(table.tBodies[0], entries.filter(e => !e.dir), (e) => {
     const tr = document.createElement('tr'), open = document.createElement('button');
     open.textContent = e.name;
-    open.title = e.encrypted ? 'Protected with a password' : e.link ? 'A link has no content of its own' : 'Open a read-only copy';
-    open.disabled = e.encrypted || !!e.link;
+    open.title = e.encrypted ? 'Protected with a password' : e.link && !e.same ? 'A link has no content of its own' : 'Open a read-only copy';
+    open.disabled = e.encrypted || !!e.link && !e.same;
     open.onclick = async () => { try { await openInNewTab(await invoke('archive_view', { path, name: e.name })); } catch (err) { showError(String(err)); } };
     const name = tr.insertCell();
     name.append(open);
-    if (e.link) { const to = document.createElement('small'); to.textContent = ` → ${e.link}`; name.append(to); }
+    if (e.link) { const to = document.createElement('small'); to.textContent = e.same ? ` same as ${e.link}` : ` → ${e.link}`; name.append(to); }
     tr.insertCell().textContent = e.link ? '' : formatFileSize(e.size);
     if (packed) tr.insertCell().textContent = e.packed ? formatFileSize(e.packed) : '';
     if (dates) tr.insertCell().textContent = e.modified;
@@ -119,7 +119,8 @@ async function openArchive(path, me, current) {
   if (report.unpacks && files.length) me.extract = async () => {
     try {
       const folder = await invoke('archive_extract', { path });
-      toast('Extracted to ' + folder);
+      const links = files.filter(e => e.link && !e.same).length;
+      toast('Extracted to ' + folder + (links ? `. Without ${links === 1 ? 'one link' : `${links} links`}, which could lead anywhere` : ''));
       await refreshTree();
     } catch (e) { showError(String(e)); }
   };

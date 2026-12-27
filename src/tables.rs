@@ -514,6 +514,8 @@ pub struct Entry {
     pub encrypted: bool,
     /// Where a link leads, or that it is a device: there is nothing to open.
     pub link: Option<String>,
+    /// `link` is another name of a file in the archive, with the same content.
+    pub same: bool,
 }
 
 type Zip = zip::ZipArchive<std::io::BufReader<std::fs::File>>;
@@ -539,6 +541,7 @@ pub fn zip_entries(path: &Path) -> Result<Vec<Entry>, String> {
                     .unwrap_or_default(),
                 encrypted: entry.encrypted(),
                 link: None,
+                same: false,
             })
         })
         .collect()

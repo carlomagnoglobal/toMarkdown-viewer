@@ -259,7 +259,7 @@ impl Visitor for One {
     }
 }
 
-/// Unpacks everything. Links are left out: they could lead anywhere.
+/// Unpacks everything. Symbolic links are left out: they could lead anywhere.
 struct All {
     to: PathBuf,
     left: u64,
@@ -282,7 +282,17 @@ impl Visitor for All {
             }
             return Step::Skip;
         }
-        if entry.link.is_some() { Step::Skip } else { Step::Read }
+        let Some(link) = entry.link else { return Step::Read };
+        if entry.same {
+            // Its content was unpacked before, under the other name.
+            let from = inside(&link).map(|name| self.to.join(name)).filter(|from| from.is_file() && *from != self.current);
+            let copied = from.ok_or_else(|| format!("{} has the content of {link}, which is not in the archive", entry.name)).and_then(|from| write(&self.current, &mut std::fs::File::open(from).map_err(|e| e.to_string())?, &mut self.left));
+            if let Err(e) = copied {
+                self.failed = Some(e);
+                return Step::Stop;
+            }
+        }
+        Step::Skip
     }
     fn data(&mut self, data: &mut dyn Read) -> Result<(), String> {
         write(&self.current, data, &mut self.left)
@@ -353,7 +363,7 @@ fn stream(data: &mut dyn Read, name: &str, prefix: &str, out: &mut dyn Visitor) 
         Some(Kind::Tar) => tar(&mut data, prefix, out),
         Some(Kind::Cpio) => cpio(&mut data, prefix, out),
         _ => {
-            let entry = Entry { name: format!("{prefix}{name}"), dir: false, size: UNKNOWN, packed: 0, modified: String::new(), encrypted: false, link: None };
+            let entry = Entry { name: format!("{prefix}{name}"), dir: false, size: UNKNOWN, packed: 0, modified: String::new(), encrypted: false, link: None, same: false };
             match out.entry(entry) {
                 Step::Read => out.data(&mut data).map(|_| true),
                 Step::Skip => Ok(true),
@@ -377,8 +387,13 @@ fn tar(data: &mut dyn Read, prefix: &str, out: &mut dyn Visitor) -> Result<bool,
         if name.is_empty() || name == "." {
             continue;
         }
+        let same = kind.is_hard_link();
         let link = match entry.link_name_bytes() {
-            Some(to) if kind.is_symlink() || kind.is_hard_link() => Some(String::from_utf8_lossy(&to).into_owned()),
+            Some(to) if same => {
+                let to = String::from_utf8_lossy(&to);
+                Some(format!("{prefix}{}", to.strip_prefix("./").unwrap_or(&to)))
+            }
+            Some(to) if kind.is_symlink() => Some(String::from_utf8_lossy(&to).into_owned()),
             _ if kind.is_character_special() || kind.is_block_special() || kind.is_fifo() => Some("(device)".to_string()),
             _ => None,
         };
@@ -390,6 +405,7 @@ fn tar(data: &mut dyn Read, prefix: &str, out: &mut dyn Visitor) -> Result<bool,
             modified: date(entry.header().mtime().unwrap_or(0) as i64),
             encrypted: false,
             link,
+            same,
         };
         match out.entry(found) {
             Step::Read => out.data(&mut entry)?,
@@ -400,12 +416,37 @@ fn tar(data: &mut dyn Read, prefix: &str, out: &mut dyn Visitor) -> Result<bool,
     Ok(true)
 }
 
+/// Files with several names have their content only at the last one in CPIO
+/// archives. The others wait here until it has been read.
+#[derive(Default)]
+struct Names(std::collections::HashMap<(u64, u64), Vec<Entry>>);
+impl Names {
+    /// False to stop.
+    fn give(&mut self, key: (u64, u64), content: &str, out: &mut dyn Visitor) -> bool {
+        self.0.remove(&key).unwrap_or_default().into_iter().all(|e| !matches!(out.entry(Entry { link: Some(content.to_string()), same: true, ..e }), Step::Stop))
+    }
+    /// Those whose content did not come were empty.
+    fn rest(&mut self, out: &mut dyn Visitor) -> Result<bool, String> {
+        let mut left: Vec<_> = std::mem::take(&mut self.0).into_values().flatten().collect();
+        left.sort_by(|a, b| a.name.cmp(&b.name));
+        for e in left {
+            match out.entry(e) {
+                Step::Read => out.data(&mut std::io::empty())?,
+                Step::Skip => {}
+                Step::Stop => return Ok(false),
+            }
+        }
+        Ok(true)
+    }
+}
+
 fn cpio(data: &mut dyn Read, prefix: &str, out: &mut dyn Visitor) -> Result<bool, String> {
     const DAMAGED: &str = "The archive is damaged";
     let skip = |data: &mut dyn Read, n: u64| -> Result<(), String> {
         let skipped = std::io::copy(&mut data.take(n), &mut std::io::sink()).map_err(|e| e.to_string())?;
         if skipped == n { Ok(()) } else { Err(DAMAGED.into()) }
     };
+    let mut names = Names::default();
     loop {
         let mut magic = [0; 6];
         data.read_exact(&mut magic).map_err(|_| DAMAGED)?;
@@ -426,7 +467,7 @@ fn cpio(data: &mut dyn Read, prefix: &str, out: &mut dyn Visitor) -> Result<bool
         skip(data, pad(110 + name_len))?;
         let name = String::from_utf8_lossy(&name).trim_end_matches('\0').to_string();
         if name == "TRAILER!!!" {
-            return Ok(true);
+            return names.rest(out);
         }
         let mut rest = data.take(size);
         let name = name.strip_prefix("./").or(name.strip_prefix('/')).unwrap_or(&name);
@@ -440,11 +481,22 @@ fn cpio(data: &mut dyn Read, prefix: &str, out: &mut dyn Visitor) -> Result<bool
                 0o040000 | 0o100000 | 0 => None,
                 _ => Some("(device)".to_string()),
             };
-            let entry = Entry { name: format!("{prefix}{name}"), dir: mode & 0o170000 == 0o040000, size: if link.is_some() { 0 } else { size }, packed: 0, modified: date(time as i64), encrypted: false, link };
-            match out.entry(entry) {
-                Step::Read => out.data(&mut rest)?,
-                Step::Skip => {}
-                Step::Stop => return Ok(false),
+            let entry = Entry { name: format!("{prefix}{name}"), dir: mode & 0o170000 == 0o040000, size: if link.is_some() { 0 } else { size }, packed: 0, modified: date(time as i64), encrypted: false, link, same: false };
+            // Old archives have the content at every name.
+            let key = (number(0, 8)?, if old { 0 } else { number(56, 8)? << 32 | number(64, 8)? });
+            let several = !old && entry.link.is_none() && !entry.dir && number(32, 8)? > 1;
+            if several && size == 0 {
+                names.0.entry(key).or_default().push(entry);
+            } else {
+                let name = entry.name.clone();
+                match out.entry(entry) {
+                    Step::Read => out.data(&mut rest)?,
+                    Step::Skip => {}
+                    Step::Stop => return Ok(false),
+                }
+                if several && !names.give(key, &name, out) {
+                    return Ok(false);
+                }
             }
         }
         let left = rest.limit();
@@ -542,11 +594,20 @@ fn rpm_content(data: &mut dyn Read, head: &std::collections::HashMap<u32, Vec<St
         let skipped = std::io::copy(&mut data.take(n), &mut std::io::sink()).map_err(|e| e.to_string())?;
         if skipped == n { Ok(()) } else { Err(DAMAGED.into()) }
     };
+    // The number of the last name of each file.
+    let file_of = |i: usize| number(1096, i).map(|n| (n, number(1095, i).unwrap_or(0)));
+    let mut last = std::collections::HashMap::new();
+    let mut i = 0;
+    while let Some(key) = file_of(i) {
+        last.insert(key, i);
+        i += 1;
+    }
+    let mut names = Names::default();
     loop {
         let mut start = [0; 16];
         data.read_exact(&mut start).map_err(|_| DAMAGED)?;
         if start.starts_with(b"070701") {
-            return Ok(()); // the end
+            return names.rest(out).map(|_| ()); // the end
         }
         let i = std::str::from_utf8(&start[6..14]).ok().filter(|_| start.starts_with(b"07070X")).and_then(|n| usize::from_str_radix(n, 16).ok()).ok_or(DAMAGED)?;
         let folder = number(1116, i).and_then(|d| of(1118, d as usize)).ok_or(DAMAGED)?;
@@ -560,11 +621,21 @@ fn rpm_content(data: &mut dyn Read, head: &std::collections::HashMap<u32, Vec<St
             _ => Some("(device)".to_string()),
         };
         let shown = if link.is_some() { 0 } else { size };
+        let key = file_of(i).filter(|_| !dir && link.is_none());
+        let waits = key.is_some_and(|k| last.get(&k).is_some_and(|n| *n > i));
+        let entry = Entry { name: name.clone(), dir, size: shown, packed: 0, modified: date(number(1034, i).unwrap_or(0) as i64), encrypted: false, link, same: false };
+        if let Some(key) = key.filter(|_| waits) {
+            names.0.entry(key).or_default().push(entry);
+            continue;
+        }
         let mut rest = data.take(size);
-        match out.entry(Entry { name, dir, size: shown, packed: 0, modified: date(number(1034, i).unwrap_or(0) as i64), encrypted: false, link }) {
+        match out.entry(entry) {
             Step::Read => out.data(&mut rest)?,
             Step::Skip => {}
             Step::Stop => return Ok(()),
+        }
+        if key.is_some_and(|key| !names.give(key, &name, out)) {
+            return Ok(());
         }
         let left = rest.limit();
         skip(data, left + (4 - size % 4) % 4)?;
@@ -660,7 +731,7 @@ fn iso_files(file: &mut std::fs::File, facts: &mut Vec<(String, String)>) -> Res
                 folders.push((format!("{name}/"), at, size));
             }
             let modified = format!("{:04}-{:02}-{:02} {:02}:{:02}", 1900 + r[18] as u32, r[19], r[20], r[21], r[22]);
-            out.push(IsoFile { entry: Entry { name, dir, size: if dir { 0 } else { size }, packed: 0, modified, encrypted: false, link }, at: at * 2048 });
+            out.push(IsoFile { entry: Entry { name, dir, size: if dir { 0 } else { size }, packed: 0, modified, encrypted: false, link, same: false }, at: at * 2048 });
         }
     }
     out.sort_by(|a, b| a.entry.name.cmp(&b.entry.name));
@@ -705,6 +776,7 @@ fn xar_files(file: &mut std::fs::File) -> Result<Vec<XarFile>, String> {
                 modified: text(node, "mtime").replace('T', " ").chars().take(16).collect(),
                 encrypted: false,
                 link: (kind != "directory" && kind != "file" && !kind.is_empty()).then(|| format!("({kind})")),
+                same: false,
             },
             at: start + length + number("offset"),
             length: number("length"),
@@ -853,9 +925,10 @@ fn visit(path: &Path, kind: Kind, out: &mut dyn Visitor) -> Result<(), String> {
             }
         }
         Kind::Rar => {
+            let links = rar_links(path);
             let mut archive = unrar::Archive::new(path).open_for_processing().map_err(|e| e.to_string())?;
             while let Some(header) = archive.read_header().map_err(|e| e.to_string())? {
-                archive = match out.entry(rar_entry(header.entry())) {
+                archive = match out.entry(rar_entry(header.entry(), &links)) {
                     Step::Read => {
                         if header.entry().unpacked_size > 2 << 30 {
                             return Err("This file is too large to unpack here".into());
@@ -882,7 +955,7 @@ fn visit(path: &Path, kind: Kind, out: &mut dyn Visitor) -> Result<(), String> {
                         _ => stream(&mut { whole }, name, &prefix, out),
                     };
                 }
-                match out.entry(Entry { name: name.to_string(), dir: false, size, packed: size, modified: date(time), encrypted: false, link: None }) {
+                match out.entry(Entry { name: name.to_string(), dir: false, size, packed: size, modified: date(time), encrypted: false, link: None, same: false }) {
                     Step::Read => out.data(data).map(|_| true),
                     Step::Skip => Ok(true),
                     Step::Stop => Ok(false),
@@ -945,7 +1018,7 @@ fn visit(path: &Path, kind: Kind, out: &mut dyn Visitor) -> Result<(), String> {
                 if table || name.starts_with('\u{5}') {
                     continue;
                 }
-                match out.entry(Entry { name, dir: false, size, packed: size, modified: String::new(), encrypted: false, link: None }) {
+                match out.entry(Entry { name, dir: false, size, packed: size, modified: String::new(), encrypted: false, link: None, same: false }) {
                     Step::Read => out.data(&mut file.open_stream(&at).map_err(|e| e.to_string())?)?,
                     Step::Skip => {}
                     Step::Stop => break,
@@ -959,13 +1032,85 @@ fn visit(path: &Path, kind: Kind, out: &mut dyn Visitor) -> Result<(), String> {
 
 fn seven_entry(e: &sevenz_rust2::ArchiveEntry) -> Entry {
     let modified = if e.has_last_modified_date { std::time::SystemTime::from(e.last_modified_date).duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) } else { 0 };
-    Entry { name: e.name().to_string(), dir: e.is_directory(), size: e.size(), packed: e.compressed_size, modified: date(modified as i64), encrypted: false, link: None }
+    Entry { name: e.name().to_string(), dir: e.is_directory(), size: e.size(), packed: e.compressed_size, modified: date(modified as i64), encrypted: false, link: None, same: false }
 }
 
-fn rar_entry(e: &unrar::FileHeader) -> Entry {
+/// The links in a RAR 5 archive, by name; the library gives them as files
+/// without content. True for another name of a file.
+type RarLinks = std::collections::HashMap<String, (String, bool)>;
+
+fn rar_links(path: &Path) -> RarLinks {
+    fn number(b: &mut &[u8]) -> Option<u64> {
+        let mut n = 0;
+        for shift in (0..63).step_by(7) {
+            let (first, rest) = b.split_first()?;
+            *b = rest;
+            n |= u64::from(first & 0x7f) << shift;
+            if first & 0x80 == 0 {
+                return Some(n);
+            }
+        }
+        None
+    }
+    fn part<'a>(b: &mut &'a [u8], n: u64) -> Option<&'a [u8]> {
+        let (part, rest) = b.split_at_checked(usize::try_from(n).ok()?)?;
+        *b = rest;
+        Some(part)
+    }
+    let text = |b: &[u8]| String::from_utf8_lossy(b).replace('\\', "/");
+    let mut out = RarLinks::new();
+    let mut read = || -> Option<()> {
+        let mut file = BufReader::new(std::fs::File::open(path).ok()?);
+        if peek(&mut file, 8).ok()? != b"Rar!\x1a\x07\x01\x00" {
+            return None;
+        }
+        let mut at = 8;
+        loop {
+            file.seek(SeekFrom::Start(at)).ok()?;
+            let start = peek(&mut file, 14).ok()?;
+            let mut b = start.get(4..)?; // after the checksum
+            let length = number(&mut b).filter(|n| *n <= 2 << 20)?;
+            let from = at + (start.len() - b.len()) as u64;
+            file.seek(SeekFrom::Start(from)).ok()?;
+            let head = peek(&mut file, length as usize).ok()?;
+            let mut b = &head[..];
+            let (kind, flags) = (number(&mut b)?, number(&mut b)?);
+            let extra = if flags & 1 != 0 { number(&mut b)? } else { 0 };
+            let data = if flags & 2 != 0 { number(&mut b)? } else { 0 };
+            at = from.checked_add(length)?.checked_add(data)?;
+            if kind == 2 && extra > 0 {
+                let has = number(&mut b)?;
+                (number(&mut b)?, number(&mut b)?); // size, attributes
+                part(&mut b, if has & 2 != 0 { 4 } else { 0 } + if has & 4 != 0 { 4 } else { 0 })?; // time, checksum
+                (number(&mut b)?, number(&mut b)?); // method, system
+                let length = number(&mut b)?;
+                let name = text(part(&mut b, length)?);
+                let mut b = &head[head.len().checked_sub(extra as usize)?..];
+                while !b.is_empty() {
+                    let length = number(&mut b)?;
+                    let mut record = part(&mut b, length)?;
+                    if number(&mut record)? == 5 {
+                        let how = number(&mut record)?;
+                        number(&mut record)?;
+                        let length = number(&mut record)?;
+                        out.insert(name.clone(), (text(part(&mut record, length)?), how >= 4));
+                    }
+                }
+            } else if !(1..=3).contains(&kind) {
+                return None; // the end, or encrypted
+            }
+        }
+    };
+    read();
+    out
+}
+
+fn rar_entry(e: &unrar::FileHeader, links: &RarLinks) -> Entry {
     let t = e.file_time;
     let modified = if t == 0 { String::new() } else { format!("{:04}-{:02}-{:02} {:02}:{:02}", 1980 + (t >> 25), t >> 21 & 15, t >> 16 & 31, t >> 11 & 31, t >> 5 & 63) };
-    Entry { name: e.filename.to_string_lossy().replace('\\', "/"), dir: e.is_directory(), size: e.unpacked_size, packed: 0, modified, encrypted: e.is_encrypted(), link: None }
+    let name = e.filename.to_string_lossy().replace('\\', "/");
+    let link = links.get(&name).cloned();
+    Entry { dir: e.is_directory(), size: if link.is_some() { 0 } else { e.unpacked_size }, packed: 0, modified, encrypted: e.is_encrypted(), same: link.as_ref().is_some_and(|l| l.1), link: link.map(|l| l.0), name }
 }
 
 fn is_deb(path: &Path) -> bool {
@@ -1022,7 +1167,8 @@ fn list(path: &Path, kind: Kind) -> Result<(Vec<Entry>, bool), String> {
         }
         Kind::Rar => {
             let entries = unrar::Archive::new(path).open_for_listing().map_err(|e| e.to_string())?;
-            let entries = entries.map(|e| e.map(|e| rar_entry(&e)).map_err(|e| e.to_string())).collect::<Result<_, _>>()?;
+            let links = rar_links(path);
+            let entries = entries.map(|e| e.map(|e| rar_entry(&e, &links)).map_err(|e| e.to_string())).collect::<Result<_, _>>()?;
             Ok((entries, !crate::books::is_cut_off(path)))
         }
         _ => {
@@ -1065,6 +1211,9 @@ pub fn report(path: &Path) -> Result<Report, String> {
             let data = std::fs::File::open(path).and_then(|f| { let mut d = Vec::new(); f.take(1 << 30).read_to_end(&mut d).map(|_| d) }).map_err(|e| e.to_string())?;
             let about = std::panic::catch_unwind(|| programs::about(&data)).unwrap_or(None).ok_or_else(damaged)?;
             (out.format, out.facts, out.sheets) = about;
+            if data.get(8..11) == Some(b"AI\x02") {
+                out.format = "Linux AppImage program".into();
+            }
             known_as = "program";
         }
         Kind::Wasm => {
@@ -1129,8 +1278,13 @@ pub fn report(path: &Path) -> Result<Report, String> {
                 out.note = format!("This is a plain ZIP archive, not an app: it has no {missing}.");
             } else if !title.is_empty() {
                 out.format = title.into();
-            } else if ext == "jar" {
-                out.format = "Java archive".into();
+            } else {
+                match ext.as_str() {
+                    "jar" => out.format = "Java archive".into(),
+                    "war" => out.format = "Java web application".into(),
+                    "ear" => out.format = "Java enterprise application".into(),
+                    _ => {}
+                }
             }
         }
         Kind::Packed(codec) if inner_kind(path, codec) == Some(Kind::Tar) => {
@@ -1202,12 +1356,16 @@ pub fn bytes_text(n: u64) -> String {
 pub fn view(path: &Path, name: &str) -> Result<PathBuf, String> {
     let kind = kind_of(path).ok_or("This archive cannot be read")?;
     let (entries, _) = list(path, kind)?;
-    let index = entries.iter().position(|e| e.name == name).ok_or_else(|| format!("{name} is not in the archive"))?;
+    let find = |name: &str| entries.iter().position(|e| e.name == name).ok_or_else(|| format!("{name} is not in the archive"));
+    let mut index = find(name)?;
+    if let Some(content) = entries[index].link.as_ref().filter(|_| entries[index].same) {
+        index = find(content)?;
+    }
     if kind == Kind::Zip {
-        return tables::zip_view(path, index);
+        return tables::zip_view(path, index).map_err(protected);
     }
     let mut one = One { index, next: 0, to: tables::temporary_place(), done: false };
-    visit(path, kind, &mut one)?;
+    visit(path, kind, &mut one).map_err(protected)?;
     if !one.done {
         return Err("This entry cannot be opened".into());
     }
@@ -1219,16 +1377,23 @@ pub fn view(path: &Path, name: &str) -> Result<PathBuf, String> {
 pub fn extract(path: &Path) -> Result<PathBuf, String> {
     let kind = kind_of(path).ok_or("This archive cannot be read")?;
     if kind == Kind::Zip {
-        return tables::zip_extract(path);
+        return tables::zip_extract(path).map_err(protected);
     }
     let to = tables::new_folder(path)?;
     let mut all = All { to: to.clone(), left: tables::MAX_UNPACKED, current: PathBuf::new(), failed: None };
     let result = visit(path, kind, &mut all);
     if let Err(e) = all.failed.map_or(result, Err) {
         let _ = std::fs::remove_dir_all(&to); // made above, so nothing else is in it
-        return Err(e);
+        return Err(protected(e));
     }
     Ok(to)
+}
+
+/// What the libraries say when a password is missing, in plain words.
+fn protected(e: String) -> String {
+    let text = e.to_lowercase();
+    let missing = !text.starts_with("unsafe name") && ["password", "aes256", "encrypted"].iter().any(|w| text.contains(w));
+    if missing { crate::books::PROTECTED.to_string() } else { e }
 }
 
 #[cfg(test)]
@@ -1375,5 +1540,54 @@ mod tests {
         let (facts, sheets) = programs::wasm(wasm).unwrap();
         assert_eq!((facts[1].1.as_str(), &sheets[0].rows[0][..]), ("1", &["main".to_string(), "function".into(), "(i32) → f64".into()][..]));
         assert!(programs::wasm(&wasm[..19]).is_none());
+    }
+
+    #[test]
+    fn files_with_two_names_keep_their_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut head = tar::Header::new_gnu();
+        head.set_size(2);
+        tar.append_data(&mut head, "./a.txt", &b"hi"[..]).unwrap();
+        for (kind, name, to) in [(tar::EntryType::Link, "sub/b.txt", "./a.txt"), (tar::EntryType::Symlink, "c", "a.txt")] {
+            let mut head = tar::Header::new_gnu();
+            head.set_entry_type(kind);
+            head.set_size(0);
+            tar.append_link(&mut head, name, to).unwrap();
+        }
+        let cpio = |name: &str, links: u32, data: &str| {
+            let mut out = format!("070701{:08x}{:08x}{:08x}{:08x}{links:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{:08x}{name}\0", 5, 0o100644, 0, 0, 1, data.len(), 0, 0, 0, 0, name.len() + 1, 0);
+            while out.len() % 4 != 0 { out.push('\0') }
+            out += data;
+            while out.len() % 4 != 0 { out.push('\0') }
+            out
+        };
+        let cpio = cpio("sub/b.txt", 2, "") + &cpio("a.txt", 2, "hi") + &cpio("TRAILER!!!", 1, "");
+        for (name, bytes) in [("x.tar", tar.into_inner().unwrap()), ("x.cpio", cpio.into_bytes())] {
+            let file = dir.path().join(name);
+            std::fs::write(&file, bytes).unwrap();
+            let r = report(&file).unwrap();
+            let b = r.entries.iter().find(|e| e.name == "sub/b.txt").unwrap();
+            assert_eq!((b.same, b.link.as_deref()), (true, Some("a.txt")), "{name}");
+            assert_eq!(std::fs::read(view(&file, "sub/b.txt").unwrap()).unwrap(), b"hi");
+            let to = extract(&file).unwrap();
+            assert_eq!((std::fs::read(to.join("a.txt")).unwrap(), std::fs::read(to.join("sub/b.txt")).unwrap()), (b"hi".to_vec(), b"hi".to_vec()));
+            assert!(!to.join("c").exists());
+        }
+        // The start of a RAR 5 archive, and the header of a hard link (without checksum).
+        let mut bytes = b"Rar!\x1a\x07\x01\0\xf3\xe1\x82\xeb\x0b\x01\x05\x07\0\x06\x01\x01\x80\x80\x80\0\0\0\0\0".to_vec();
+        let mut body = b"\x02\x01\x0a\0\x02\x20\x80\0\0\x05b.txt".to_vec();
+        body.extend(b"\x09\x05\x04\0\x05a.txt");
+        bytes.push(body.len() as u8);
+        bytes.extend(body);
+        let file = dir.path().join("x.rar");
+        std::fs::write(&file, bytes).unwrap();
+        assert_eq!(rar_links(&file).get("b.txt"), Some(&("a.txt".to_string(), true)));
+    }
+
+    #[test]
+    fn missing_passwords_are_told_in_plain_words() {
+        assert_eq!(protected("UnsupportedCompressionMethod(\"AES256_SHA256\")".into()), crate::books::PROTECTED);
+        assert_eq!(protected("Unsafe name in the archive: ../password.txt".into()), "Unsafe name in the archive: ../password.txt");
     }
 }
