@@ -1252,6 +1252,44 @@
   .deleted-file-item .file-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .deleted-file-item .file-size { color: var(--muted); font-size: 11px; }
   .deleted-file-item .delete-time { color: var(--muted); font-size: 11px; }
+  /* Reading mode (js/book.js) */
+  #book-bar, .book-edge { display: none; }
+  @media screen {
+    body.book :is(#sidebar, #sidebar-grip, #sidebar-toggle, #tabbar, #tabs-menu, #zen-controls, #doc-bar, #html-tabs, #statusbar, #read-progress, #note-panel) { display: none !important; }
+    body.book #book-bar { display: flex; position: relative; flex: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 14px; padding: 5px 12px; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+    #book-progress { position: absolute; top: -1px; left: 0; height: 2px; background: var(--accent); }
+    #book-bar button { min-width: 30px; padding: 4px 9px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--fg); font-size: 13px; cursor: pointer; }
+    #book-bar button:hover:not(:disabled) { background: var(--hover); }
+    #book-bar button:disabled { opacity: .35; cursor: default; }
+    #book-bar button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+    #book-bar [hidden] { display: none; }
+    #book-label { min-width: 130px; text-align: center; font-variant-numeric: tabular-nums; }
+    body.book .book-edge { display: block; position: absolute; z-index: 5; top: 20%; height: 55%; width: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); font-size: 22px; opacity: 0; cursor: pointer; transition: opacity .15s; }
+    .book-edge[data-book=prev] { left: 0; } .book-edge[data-book=next] { right: 0; }
+    .book-edge:hover:not(:disabled), .book-edge:focus-visible { opacity: 1 !important; background: var(--hover) !important; }
+    body.book .book-edge:disabled { display: none; }
+
+    body.book-flow.book #scroll { position: relative; overflow: hidden; }
+    #book-end { position: absolute; top: 0; width: 1px; height: 1px; }
+    body.book-flow.book #content { box-sizing: border-box; width: var(--book-width); max-width: none; height: var(--book-height); margin: 0; padding: 28px calc(var(--book-gap) / 2) 20px;
+      column-width: var(--book-text); column-gap: var(--book-gap); column-fill: auto; column-rule: 1px solid var(--border); orphans: 2; widows: 2; overflow-wrap: break-word; }
+    body.book-flow.book #content > :first-child { margin-top: 0; }
+    /* Boxes that scroll cannot go on in the next column. */
+    body.book-flow.book #content :is(pre, .code-view pre) { overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; }
+    body.book-flow.book #content .code-view { display: block; border: 0; background: none; }
+    body.book-flow.book #content .line-numbers { display: none; }
+    body.book-flow.book #content table { display: table; overflow: visible; max-width: 100%; }
+    body.book-flow.book #content :is(th, td) { overflow-wrap: anywhere; min-width: 2.5em; }
+    body.book-flow.book #content :is(tr, img, svg, figure, .math-block, .katex-display) { break-inside: avoid; }
+    body.book-flow.book #content :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; break-inside: avoid; }
+    body.book-flow.book #content img { max-height: calc(var(--book-height) - 70px); object-fit: contain; }
+    body.book-flow.book #content .katex-display { overflow: hidden; }
+
+    .book-rows { overflow: hidden !important; }
+    .book-rows.pdf-scroll .pdfViewer, .book-rows.comic { display: grid; grid-template-columns: repeat(var(--book-count), minmax(0, 1fr)); grid-auto-rows: var(--book-height); padding: 0; }
+    .book-rows .pdfViewer .page { place-self: center; margin: 0; border: 0; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); }
+    .book-rows.comic img { width: 100%; height: 100%; max-height: none; min-height: 0; margin: 0; padding: 4px; box-sizing: border-box; object-fit: contain; aspect-ratio: auto; }
+  }
   @media print {
     #sidebar, #sidebar-grip, #sidebar-toggle, #doc-bar, #find-bar, #html-tabs, #conflict-bar, #statusbar, #error, #tabbar, #tabs-menu, #zen-controls, #read-progress, #toast-stack, .dg-bar, .dg-code, #dg-full { display: none !important; }
     figure.dg { border-color: transparent !important; break-inside: avoid; }
@@ -1357,6 +1395,7 @@
       <div id="tabstrip" role="tablist"></div>
       <button id="tabs-right" title="Scroll tabs right" aria-label="Scroll tabs right">›</button>
       <button id="tabs-all" title="All open tabs (Ctrl+Shift+A)"></button>
+      <button id="tabs-book" title="Reading mode: whole pages (F9)" aria-label="Reading mode">📖</button>
       <button id="tabs-zen" title="Zen mode: hide the sidebar and tabs (Ctrl+Shift+Z)" aria-label="Zen mode">⛶</button>
     </div>
     <div id="tabs-menu" hidden>
@@ -1408,6 +1447,15 @@
     <div id="rich-wrap"><div id="rtf-editor" class="rtf-page" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Document" hidden></div></div>
     <div id="viewer-wrap"></div>
     <div id="html-tabs" hidden></div>
+    <button class="book-edge" data-book="prev" title="Previous page" aria-label="Previous page" tabindex="-1">‹</button>
+    <button class="book-edge" data-book="next" title="Next page" aria-label="Next page" tabindex="-1">›</button>
+    <div id="book-bar" role="toolbar" aria-label="Reading mode">
+      <div id="book-progress"></div>
+      <span><button data-book="prev" title="Previous page (←)" aria-label="Previous page">‹</button><span id="book-label" role="status"></span><button data-book="next" title="Next page (→ or Space)" aria-label="Next page">›</button></span>
+      <span class="book-count" role="group" aria-label="Pages on the screen"><button data-count="1" title="One page (1)">1 page</button><button data-count="2" title="Two pages (2)">2 pages</button><button data-count="3" title="Three pages (3)">3 pages</button></span>
+      <span class="book-size"><button data-book="smaller" title="Smaller text" aria-label="Smaller text">A−</button><button data-book="larger" title="Larger text" aria-label="Larger text">A+</button></span>
+      <button data-book="close" title="Close the reading mode (Esc)">Close</button>
+    </div>
     <div id="statusbar"><span id="stats" role="button" tabindex="0" title="Click for full text analysis (tokens, frequencies)"></span><span id="sel-stats"></span><span id="live" class="live"></span></div>
   </div>
   <div id="autocomplete"></div>
@@ -1715,6 +1763,7 @@
 <script src="js/text-tools.js"></script>
 <script src="js/documents.js"></script>
 <script src="js/latex.js"></script>
+<script src="js/book.js"></script>
 <script src="js/diagrams.js"></script>
 <script src="js/models.js"></script>
 <script src="js/geo.js"></script>
@@ -1850,7 +1899,7 @@ const SHORTCUTS = [
   ['General', [['Cmd/Ctrl+K', 'Command palette'], ['Cmd/Ctrl+O / Cmd/Ctrl+P', 'Quick switcher'],
     ['Cmd/Ctrl+Shift+F', 'Search the vault'], ['Cmd/Ctrl+,', 'Settings'], ['Cmd/Ctrl+Shift+Y', 'File types'], ['Cmd/Ctrl+Q', 'Exit'], ['? / F1', 'This cheat sheet'], ['Esc', 'Close overlay']]],
   ['View', [['Cmd/Ctrl+Shift+B', 'Show or hide the left bar'], ['Alt+Shift+Right / Left', 'Wider / narrower left bar'], ['Cmd/Ctrl+Shift+G', 'Graph'],
-    ['Cmd/Ctrl+Shift+R', 'Reading view'], ['F11 / Cmd/Ctrl+Shift+Z', 'Zen mode'], ['Cmd/Ctrl+E', 'Toggle live editing'], ['Cmd/Ctrl+Shift+E', 'Toggle split source'],
+    ['Cmd/Ctrl+Shift+R', 'Reading view'], ['F9', 'Reading mode (whole pages)'], ['F11 / Cmd/Ctrl+Shift+Z', 'Zen mode'], ['Cmd/Ctrl+E', 'Toggle live editing'], ['Cmd/Ctrl+Shift+E', 'Toggle split source'],
     ['Cmd/Ctrl+=', 'Larger text'], ['Cmd/Ctrl+-', 'Smaller text'], ['Cmd/Ctrl+0', 'Reset text size']]],
   ['Files', [['Cmd/Ctrl+Shift+O', 'Open folder'], ['Cmd/Ctrl+Alt+O', 'Open file'], ['Cmd/Ctrl+N', 'New note'],
     ['Cmd/Ctrl+Alt+M', 'New text document'], ['Cmd/Ctrl+Alt+N', 'New rich text document'], ['Cmd/Ctrl+Shift+N', 'New web page'], ['Cmd/Ctrl+D', 'Daily note'],
@@ -2387,7 +2436,7 @@ async function openFile(path, remember = true, preserveScroll = false) {
     if (mode === 'rich' && !RICH_KINDS.includes(docKind)) mode = 'read';
     if (mode === 'split' && docKind === 'rtf') mode = 'rich';
     if (mode !== 'read' && !docEditable) mode = 'read';
-    if (mode === 'read' && !sameFile && docKind === 'markdown' && docEditable && currentFolder && liveDefaultOn()) mode = 'live';
+    if (mode === 'read' && !sameFile && docKind === 'markdown' && docEditable && currentFolder && liveDefaultOn() && !book.on) mode = 'live';
     await applyMode(mode);
     if (viewMode === 'read' && VIEWER_KINDS.includes(docKind)) openViewer(docKind, path);
     if (!sameFile) restoreScroll();
@@ -2485,7 +2534,7 @@ async function loadTabs() {
 }
 function rememberScroll() {
   const tab = tabs[activeTabIndex()];
-  if (tab) tab.scroll = activeScroller().scrollTop;
+  if (tab && !book.on) tab.scroll = activeScroller().scrollTop;
 }
 function restoreScroll() {
   activeScroller().scrollTop = tabs[activeTabIndex()]?.scroll || 0;
@@ -4144,6 +4193,8 @@ const COMMANDS = [
   { label: 'Tab: Search Open Tabs', run: () => toggleTabsMenu(true) },
   { label: 'Tab: Reopen Closed', run: reopenTab },
   { label: 'Zen Mode (toggle sidebar)', run: toggleZen },
+  { label: 'Reading Mode (whole pages, F9)', run: () => toggleBook() },
+  ...[1, 2, 3].map(n => ({ label: `Reading Mode: ${n} ${n === 1 ? 'Page' : 'Pages'} on a Horizontal Screen`, run: () => { setBookPages(n); toggleBook(true); } })),
   { label: 'Contents of This Document', run: () => { toggleSidebar(false); switchTab('contents-pane'); } },
   { label: 'Recent Files', run: () => { toggleSidebar(false); switchTab('recent-pane'); } },
   { label: 'Toggle Left Bar', run: () => toggleSidebar() },
@@ -5491,6 +5542,7 @@ const MENU_ACTIONS = {
   'mode-split': () => setViewMode('split'),
   'sidebar': () => toggleSidebar(),
   'zen': () => toggleZen(),
+  'book': () => toggleBook(),
   'theme-system': () => applyTheme('system'),
   'theme-light': () => applyTheme('light'),
   'theme-dark': () => applyTheme('dark'),

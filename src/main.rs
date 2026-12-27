@@ -2250,6 +2250,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         &MenuItem::with_id(app, "sidebar-narrower", "Narrower Sidebar", true, Some("Alt+Shift+Left"))?,
         &MenuItem::with_id(app, "search", "Search in Vault", true, Some("CmdOrCtrl+Shift+F"))?,
         &MenuItem::with_id(app, "graph", "Graph", true, Some("CmdOrCtrl+Shift+G"))?,
+        &MenuItem::with_id(app, "book", "Reading Mode (Pages)", true, Some("F9"))?,
         &MenuItem::with_id(app, "zen", "Zen Mode", true, Some("F11"))?,
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "theme-system", "Theme: System", true, None::<&str>)?,

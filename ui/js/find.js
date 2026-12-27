@@ -125,7 +125,8 @@ function reveal() {
   for (let d = range.startContainer.parentElement?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
   // The copy behind the source follows the editor, which is what scrolls.
   const scroller = viewMode === 'split' ? editor : scrollerOf(range);
-  if (scroller) {
+  if (viewMode === 'read' && bookReveal(range)) { /* its page is shown */ }
+  else if (scroller) {
     const inner = scroller === scroller.ownerDocument.scrollingElement;
     const box = inner ? { top: 0, left: 0 } : scroller.getBoundingClientRect(), at = range.getBoundingClientRect();
     if (at.top < box.top + 8 || at.bottom > box.top + scroller.clientHeight - 8) scroller.scrollTop += at.top - box.top - scroller.clientHeight / 3;
