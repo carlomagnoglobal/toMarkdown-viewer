@@ -102,6 +102,19 @@ fn mistakes(log: &str) -> Vec<Problem> {
     found
 }
 
+/// A complaint in the log of BibTeX or of Biber.
+fn bibliography_mistake(line: &str) -> Option<String> {
+    if let Some(text) = line.strip_prefix("Warning--") { return Some(text.into()); }
+    if line.starts_with("I couldn't open") { return Some(line.into()); }
+    // "[85] Utils.pm:468> ERROR - Cannot find 'refs.bib'!"
+    let text = line.split_once("> WARN - ").or_else(|| line.split_once("> ERROR - "))?.1;
+    // Biber names its own copy of the .bib file, which means nothing to the reader.
+    Some(match text.split_once("BibTeX subsystem: ").and_then(|(_, rest)| rest.split_once(", line ")) {
+        Some((_, rest)) => format!("a .bib file, line {rest}"),
+        None => text.into(),
+    })
+}
+
 pub fn latex_to_pdf(opened: &Path) -> Result<Vec<u8>, String> {
     let read = |p: &Path| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| e.to_string());
     let (mut path, mut source) = (opened.to_path_buf(), read(opened)?);
@@ -158,7 +171,7 @@ pub fn latex_to_pdf(opened: &Path) -> Result<Vec<u8>, String> {
     }
     let mut found = mistakes(&log_of("log"));
     for line in log_of("blg").lines() {
-        if let Some(text) = line.strip_prefix("Warning--").or_else(|| line.strip_prefix("I couldn't open").map(|_| line)) { notes.push(Problem { file: String::new(), line: 0, text: format!("Bibliography: {text}") }); }
+        if let Some(text) = bibliography_mistake(line) { notes.push(Problem { file: String::new(), line: 0, text: format!("Bibliography: {text}") }); }
     }
     found.append(&mut notes);
     // Parts are named as seen from the main document.
@@ -185,6 +198,14 @@ mod tests {
         assert_eq!(engines("Hello \\bye"), ["pdftex"]);
         assert_eq!(magic("% !TEX root = ../main.tex\n", "root").as_deref(), Some("../main.tex"));
         assert_eq!(magic("% é!", "root"), None);
+    }
+
+    #[test]
+    fn bibliography() {
+        assert_eq!(bibliography_mistake("Warning--empty year in knuth").as_deref(), Some("empty year in knuth"));
+        assert_eq!(bibliography_mistake("[95] Utils.pm:468> ERROR - Cannot find 'no.bib'!").as_deref(), Some("Cannot find 'no.bib'!"));
+        assert_eq!(bibliography_mistake("[85] Utils.pm:468> ERROR - BibTeX subsystem: /tmp/x/a.utf8, line 2, syntax error").as_deref(), Some("a .bib file, line 2, syntax error"));
+        assert_eq!(bibliography_mistake("[98] Biber.pm:134> INFO - WARNINGS: 1"), None);
     }
 
     #[test]
