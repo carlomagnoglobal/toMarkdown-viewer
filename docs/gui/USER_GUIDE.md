@@ -102,6 +102,22 @@ Everything autosaves (debounced, atomic writes). Editing extras:
 - **Find and replace** (see below), table skeleton insertion, YAML **Properties** editor, **Rename** with inbound-link rewriting
 - **Zen mode** (Cmd+Shift+Z) hides the sidebar, tabs, and status bar; **typewriter mode** keeps the caret centered
 
+## Reading mode
+
+**F9**, the 📖 button at the end of the tabs, or **View → Reading Mode (Pages)** shows the open document as whole pages instead of one long page to scroll. Everything else is hidden.
+
+- A **vertical** window (or a turned screen) shows **one page**.
+- A **horizontal** window shows **one, two or three pages** next to each other: choose in the bar at the bottom, or press 1, 2 or 3. The choice is remembered.
+
+| To | Use |
+|---|---|
+| Turn pages | → ← · ↓ ↑ · Page Down / Page Up · Space / Shift+Space · mouse wheel · swipe · the ‹ › at the sides |
+| Go to the first or last page | Home · End |
+| Change the text size | A− and A+ in the bar (texts and e-books) |
+| Leave | Esc or F9 |
+
+It works for Markdown, wiki pages, LaTeX, plain text and code, PDF files, e-books and comics. Links and the search (Cmd+F) go to the right page, and the place is kept when the window or the text size changes. In code, long lines are wrapped and line numbers are hidden. Pictures, tables of data, audio and video have no pages. An e-book made with fixed pages keeps its own arrangement.
+
 ## Dropping files into notes
 
 When a note is open in the editor, you can drag files into the note area to add their content:
@@ -286,6 +302,7 @@ Cmd+, opens Settings: theme, content font size (adjustable with Cmd+=/−/0; cla
 | Cmd+D | Daily note |
 | Cmd+W · Cmd+1…9 | Close tab · switch tab |
 | Cmd+B / Cmd+I / Cmd+Shift+X / Cmd+Shift+K | Bold / italic / strikethrough / link |
+| F9 | Reading mode: whole pages (see below) |
 | Cmd+Shift+Z | Zen mode |
 | Cmd+= / Cmd+− / Cmd+0 | Increase / decrease / reset text size |
 | Cmd+, | Settings |

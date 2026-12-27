@@ -17,6 +17,7 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Syntax highlighting** for code files
 - **Rich text (RTF) and web page (HTML) editors** with formatting toolbars; the original file is backed up before the first save
 - **Readers** for PDF, EPUB, KEPUB, AZW, AZW3, MOBI, FB2, CBZ, CBR, CB7 and CBT. PostScript (.ps, .eps) needs [Ghostscript](https://ghostscript.com/), and CHM and KFX need [Calibre](https://calibre-ebook.com/), KFX also its KFX Input plugin. Books with DRM cannot be opened
+- **Reading mode** (F9): whole pages instead of scrolling, for texts, PDF files, e-books and comics. One page in a vertical window; one, two or three in a horizontal one
 - **Word and OpenDocument text** (.doc, .docx, .docm, .dot, .dotx, .dotm, .odt, .ott) through [LibreOffice](https://www.libreoffice.org/), and **DVI** through dvipdfmx (`sudo apt install texlive-binaries texlive-fonts-recommended`)
 - **Tool bars for each kind of text**: Notepad menus for plain text, a tree view and source for XML, LaTeX, and code with an outline
 - **DjVu** scans (.djvu, .djv) with selectable text, and DjVu-XML text files as pages, and **SVG** drawings with an XML source editor

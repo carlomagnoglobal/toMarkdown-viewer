@@ -1219,8 +1219,10 @@ async function openEbook(path, me, current) {
       a:link { color: ${dark ? '#0969da' : theme.getPropertyValue('--accent')}; } p, li { line-height: 1.5; } img, svg { max-width: 100%; }`);
   };
   view.addEventListener('load', ({ detail: { doc } }) => {
+    doc.addEventListener('keydown', bookKey);
     doc.addEventListener('keydown', viewerKey);
     doc.addEventListener('keydown', forwardKey);
+    doc.addEventListener('wheel', bookWheel, { passive: false });
     // Old help files move lines over each other, to suit their own browser.
     if (typeKey(path) === 'chm') for (const el of doc.body?.querySelectorAll('*') || []) {
       const { marginTop, marginBottom } = doc.defaultView.getComputedStyle(el);
@@ -1359,6 +1361,7 @@ function showPosition(page, of) {
   if (input && of) input.value = page;
   const label = docBar.querySelector('.page-label');
   if (label) label.textContent = of ? `of ${of}` : page;
+  if (book.shown?.type === 'ebook') bookLabel();
 }
 
 // ---- Bars ----
@@ -1689,6 +1692,7 @@ function renderDocBar() {
   editorWrap.classList.toggle('notepad', viewMode === 'split' && textKind() === 'text');
   showCaret();
   if (viewMode === 'rich') updateRichBar();
+  bookUpdate();
 }
 htmlTabs.addEventListener('click', (e) => { const { mode } = e.target.dataset; if (mode) (mode === 'pdf' || docKind === 'latexpdf' ? texOpen : setViewMode)(mode); });
 const TEX_VIEWS = [['read', 'Page', 'See the document as a page, without TeX'], ['split', 'Source', 'Edit the source, with the page next to it'], ['pdf', 'PDF', 'Typeset the document and show its real pages']];
