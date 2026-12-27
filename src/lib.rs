@@ -3,6 +3,7 @@
 pub mod clipboard_ops;
 pub mod commands;
 pub mod config;
+pub mod extra_syntaxes;
 pub mod file_types;
 pub mod image_zoom;
 pub mod logging;

@@ -262,9 +262,30 @@ pub fn detect_file_type_with_content(path: &Path) -> std::io::Result<FileType> {
     })
 }
 
+/// The text of a file, and whether it is UTF-8, so that it can be saved again.
+pub fn decode_text(bytes: Vec<u8>) -> (String, bool) {
+    if let Some(encoding) = utf16(&bytes) {
+        return (encoding.decode(&bytes).0.into_owned(), false);
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => (text, true),
+        Err(e) => (encoding_rs::WINDOWS_1252.decode_without_bom_handling(e.as_bytes()).0.into_owned(), false),
+    }
+}
+
+/// Which UTF-16 a text is in, by the mark at its start.
+fn utf16(bytes: &[u8]) -> Option<&'static encoding_rs::Encoding> {
+    encoding_rs::Encoding::for_bom(bytes).map(|(e, _)| e).filter(|e| *e != encoding_rs::UTF_8)
+}
+
 /// Text has no control characters besides whitespace, form feed and escape.
 /// If it is not UTF-8, only some bytes may be non-ASCII (e.g. Latin-1).
-fn looks_like_text(head: &[u8]) -> bool {
+pub fn looks_like_text(head: &[u8]) -> bool {
+    if let Some(encoding) = utf16(head) {
+        let text = encoding.decode(&head[..head.len() & !1]).0;
+        let odd = text.chars().filter(|c| *c == '\u{fffd}' || c.is_control() && !c.is_whitespace()).count();
+        return text.chars().count() > 0 && odd * 100 <= text.chars().count();
+    }
     let control = |b: &u8| (*b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r' | 0x0C | 0x1B)) || *b == 0x7F;
     if head.iter().any(control) {
         return false;
@@ -280,6 +301,15 @@ fn looks_like_text(head: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utf16_is_text() {
+        let bytes: Vec<u8> = "\u{feff}<a>ñ 山</a>\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert!(looks_like_text(&bytes));
+        assert_eq!(decode_text(bytes), ("<a>ñ 山</a>\n".to_string(), false));
+        assert!(!looks_like_text(b"\xff\xfe\x01\x00\x02\x00\x03\x00"));
+        assert_eq!(decode_text(b"\x80 5".to_vec()).0, "€ 5");
+    }
 
     #[test]
     fn test_markdown_extensions() {

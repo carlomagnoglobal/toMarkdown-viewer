@@ -9,25 +9,25 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-type Row = Vec<Option<String>>;
+pub type Row = Vec<Option<String>>;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Column {
-    name: String,
+    pub name: String,
     /// The type as the file states it; may be empty.
-    kind: String,
+    pub kind: String,
 }
 
 #[derive(Serialize, Debug)]
 pub struct Table {
     /// Names of the sheets or tables in the file.
-    sheets: Vec<String>,
-    sheet: usize,
-    columns: Vec<Column>,
+    pub sheets: Vec<String>,
+    pub sheet: usize,
+    pub columns: Vec<Column>,
     /// Row numbers and cells; no cell means NULL or empty.
-    rows: Vec<(u64, Row)>,
+    pub rows: Vec<(u64, Row)>,
     /// Rows in all, after filtering.
-    total: u64,
+    pub total: u64,
 }
 
 pub struct Page {
@@ -40,7 +40,7 @@ pub struct Page {
 
 /// Longer cells are cut: they would make the page too heavy.
 const MAX_CELL: usize = 2000;
-const MAX_COLUMNS: usize = 500;
+pub const MAX_COLUMNS: usize = 500;
 
 fn cut(mut text: String) -> String {
     if let Some((at, _)) = text.char_indices().nth(MAX_CELL) {
@@ -51,14 +51,14 @@ fn cut(mut text: String) -> String {
 }
 
 /// Collects one page of the rows it is given.
-struct Collect<'a> {
+pub struct Collect<'a> {
     page: &'a Page,
-    seen: u64,
-    rows: Vec<(u64, Row)>,
+    pub seen: u64,
+    pub rows: Vec<(u64, Row)>,
 }
 
 impl<'a> Collect<'a> {
-    fn new(page: &'a Page) -> Self {
+    pub fn new(page: &'a Page) -> Self {
         Self { page, seen: 0, rows: Vec::new() }
     }
 
@@ -66,7 +66,7 @@ impl<'a> Collect<'a> {
         self.seen >= self.page.offset && (self.rows.len() as u64) < self.page.limit
     }
 
-    fn add(&mut self, number: u64, row: impl FnOnce() -> Row) {
+    pub fn add(&mut self, number: u64, row: impl FnOnce() -> Row) {
         let filter = &self.page.filter;
         if filter.is_empty() {
             if self.wants() {
@@ -92,20 +92,47 @@ pub const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
 pub fn read(path: &Path, page: &Page) -> Result<Table, String> {
     let mut start = Vec::new();
     std::fs::File::open(path).and_then(|f| f.take(16).read_to_end(&mut start)).map_err(|e| e.to_string())?;
-    let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let ext = crate::file_types::extension_of(path);
+    if let Some(ext) = packed_records(path) {
+        return packed(path, &ext, page);
+    }
     if start == SQLITE_MAGIC {
         sqlite(path, page)
     } else if start.starts_with(b"PAR1") || ext == "parquet" {
-        parquet(path, page)
+        guarded(|| parquet(path, page))
     } else if start.starts_with(b"ORC") || ext == "orc" {
         guarded(|| orc(path, page))
     } else if start.starts_with(b"Obj\x01") || ext == "avro" {
         guarded(|| avro(path, page))
+    } else if start.starts_with(b"ARROW1") || start.starts_with(b"FEA1") || matches!(ext.as_str(), "arrow" | "arrows" | "feather" | "ipc") {
+        guarded(|| crate::columns::arrow(path, page))
+    } else if start.starts_with(b"\x93NUMPY") || matches!(ext.as_str(), "npy" | "npz") {
+        guarded(|| crate::columns::numpy(path, page))
+    } else if start.starts_with(b"SEQ") && ext == "seq" {
+        guarded(|| crate::columns::sequence(path, page))
     } else if start.starts_with(b"PK") || ext == "fods" || start.starts_with(b"\xd0\xcf\x11\xe0") {
-        spreadsheet(path, page)
+        guarded(|| spreadsheet(path, page))
     } else {
-        csv(path, page)
+        crate::records::read(std::fs::read(path).map_err(|e| e.to_string())?, &ext, page)
     }
+}
+
+/// "csv" for "a.csv.gz".
+pub fn packed_records(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?.to_lowercase();
+    let ext = name.strip_suffix(".gz")?.rsplit_once('.')?.1;
+    crate::records::EXTENSIONS.contains(&ext).then(|| ext.to_string())
+}
+
+fn packed(path: &Path, ext: &str, page: &Page) -> Result<Table, String> {
+    const MOST: u64 = 512 << 20;
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    flate2::read::MultiGzDecoder::new(std::io::BufReader::new(file)).take(MOST + 1).read_to_end(&mut bytes).map_err(|_| "This GZ file is damaged or incomplete.")?;
+    if bytes.len() as u64 > MOST {
+        return Err("This file unpacks to more than 512 MB, which is too large to show here.".into());
+    }
+    crate::records::read(bytes, ext, page)
 }
 
 /// "A", "B", … "Z", "AA", …
@@ -234,50 +261,6 @@ fn spreadsheet(path: &Path, page: &Page) -> Result<Table, String> {
         sheets: sheet.names.clone(),
         sheet: page.sheet.min(sheet.names.len() - 1),
         columns: (0..width).map(|i| Column { name: letters(first_column as usize + i), kind: String::new() }).collect(),
-        rows: out.rows,
-        total: out.seen,
-    })
-}
-
-/// The separator used most in the first line, outside quotes.
-fn separator(text: &str) -> u8 {
-    let mut quoted = false;
-    let mut counts = [(b',', 0), (b';', 0), (b'\t', 0), (b'|', 0)];
-    for b in text.bytes() {
-        match b {
-            b'"' => quoted = !quoted,
-            b'\n' if !quoted => break,
-            _ if !quoted => counts.iter_mut().filter(|(s, _)| *s == b).for_each(|(_, n)| *n += 1),
-            _ => {}
-        }
-    }
-    // The first of those with the same count.
-    counts.iter().rev().max_by_key(|(_, n)| *n).map_or(b',', |(s, _)| *s)
-}
-
-fn csv(path: &Path, page: &Page) -> Result<Table, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let text = String::from_utf8(bytes).unwrap_or_else(|e| e.as_bytes().iter().map(|b| *b as char).collect());
-    let text = text.trim_start_matches('\u{feff}');
-    let tabs = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tsv"));
-    let mut reader = csv::ReaderBuilder::new()
-        .delimiter(if tabs { b'\t' } else { separator(text) })
-        .flexible(true)
-        .from_reader(text.as_bytes());
-    let mut names: Vec<String> = reader.headers().map_err(|e| e.to_string())?.iter().map(String::from).collect();
-    let mut out = Collect::new(page);
-    let mut width = names.len();
-    for (i, record) in reader.records().enumerate() {
-        let record = record.map_err(|e| e.to_string())?;
-        width = width.max(record.len());
-        out.add(i as u64 + 1, || record.iter().take(MAX_COLUMNS).map(|c| Some(c.to_string())).collect());
-    }
-    names.resize(width, String::new()); // rows longer than the header
-    names.truncate(MAX_COLUMNS);
-    Ok(Table {
-        sheets: Vec::new(),
-        sheet: 0,
-        columns: names.into_iter().map(|name| Column { name, kind: String::new() }).collect(),
         rows: out.rows,
         total: out.seen,
     })
@@ -426,7 +409,6 @@ fn time_text(time: Option<chrono::DateTime<chrono::Utc>>) -> String {
 }
 
 fn orc(path: &Path, page: &Page) -> Result<Table, String> {
-    use arrow::util::display::{ArrayFormatter, FormatOptions};
     use orc_rust::arrow_reader::ArrowReaderBuilder;
     let fail = |e: &dyn std::fmt::Display| format!("This ORC file is damaged or incomplete ({e})");
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
@@ -434,41 +416,7 @@ fn orc(path: &Path, page: &Page) -> Result<Table, String> {
     let schema = builder.schema();
     let reader = builder.build();
     let total = reader.total_row_count();
-    let columns = schema.fields().iter().take(MAX_COLUMNS).map(|f| {
-        let kind = if f.data_type().is_nested() { "NESTED".to_string() } else { f.data_type().to_string().to_uppercase() };
-        Column { name: f.name().clone(), kind }
-    });
-    let columns = columns.collect();
-    let options = FormatOptions::default().with_timestamp_format(Some("%Y-%m-%d %H:%M:%S%.f"));
-    let mut out = Collect::new(page);
-    let mut number = 0;
-    for batch in reader {
-        let batch = batch.map_err(|e| fail(&e))?;
-        let arrays = &batch.columns()[..batch.num_columns().min(MAX_COLUMNS)];
-        let cells = arrays.iter().map(|a| ArrayFormatter::try_new(a.as_ref(), &options)).collect::<Result<Vec<_>, _>>().map_err(|e| fail(&e))?;
-        for i in 0..batch.num_rows() {
-            number += 1;
-            out.add(number, || {
-                arrays
-                    .iter()
-                    .zip(&cells)
-                    .map(|(a, cell)| match a.data_type() {
-                        _ if arrow::array::Array::is_null(a, i) => None,
-                        arrow::datatypes::DataType::Binary => {
-                            let bytes = arrow::array::AsArray::as_binary::<i32>(a).value(i);
-                            Some(format!("[{} bytes]", bytes.len()))
-                        }
-                        _ => Some(cell.value(i).try_to_string().unwrap_or_else(|_| "[unreadable]".to_string())),
-                    })
-                    .collect()
-            });
-        }
-        if page.filter.is_empty() && out.rows.len() as u64 >= page.limit {
-            break;
-        }
-    }
-    let total = if page.filter.is_empty() { total } else { out.seen };
-    Ok(Table { sheets: Vec::new(), sheet: 0, columns, rows: out.rows, total })
+    crate::columns::batches(&schema, reader.map(|b| b.map_err(|e| fail(&e))), Some(total), page)
 }
 
 fn avro(path: &Path, page: &Page) -> Result<Table, String> {
@@ -558,12 +506,14 @@ fn decimal(bytes: &[u8], scale: usize) -> String {
 
 #[derive(Serialize, Debug)]
 pub struct Entry {
-    name: String,
-    dir: bool,
-    size: u64,
-    packed: u64,
-    modified: String,
-    encrypted: bool,
+    pub name: String,
+    pub dir: bool,
+    pub size: u64,
+    pub packed: u64,
+    pub modified: String,
+    pub encrypted: bool,
+    /// Where a link leads, or that it is a device: there is nothing to open.
+    pub link: Option<String>,
 }
 
 type Zip = zip::ZipArchive<std::io::BufReader<std::fs::File>>;
@@ -588,13 +538,14 @@ pub fn zip_entries(path: &Path) -> Result<Vec<Entry>, String> {
                     .map(|d| format!("{:04}-{:02}-{:02} {:02}:{:02}", d.year(), d.month(), d.day(), d.hour(), d.minute()))
                     .unwrap_or_default(),
                 encrypted: entry.encrypted(),
+                link: None,
             })
         })
         .collect()
 }
 
 /// The most an archive may unpack to.
-const MAX_UNPACKED: u64 = 8 << 30;
+pub const MAX_UNPACKED: u64 = 8 << 30;
 
 fn unpack(archive: &mut Zip, index: usize, to: &Path, left: &mut u64) -> Result<(), String> {
     let entry = archive.by_index(index).map_err(|e| e.to_string())?;
@@ -619,11 +570,11 @@ pub fn zip_view(path: &Path, index: usize) -> Result<PathBuf, String> {
     Ok(to)
 }
 
-fn temporary_place() -> PathBuf {
+pub fn temporary_place() -> PathBuf {
     std::env::temp_dir().join(format!("tomarkdown-zip-{}", uuid::Uuid::new_v4()))
 }
 
-fn make_readonly(to: &Path) -> Result<(), String> {
+pub fn make_readonly(to: &Path) -> Result<(), String> {
     let mut permissions = std::fs::metadata(&to).map_err(|e| e.to_string())?.permissions();
     permissions.set_readonly(true);
     std::fs::set_permissions(to, permissions).map_err(|e| e.to_string())
@@ -647,15 +598,24 @@ pub fn attachment_view(name: &str, data: &[u8]) -> Result<PathBuf, String> {
     Ok(to)
 }
 
-/// Unpack everything into a new folder next to the archive.
-pub fn zip_extract(path: &Path) -> Result<PathBuf, String> {
-    let mut archive = zip(path)?;
-    let base = path.with_extension("");
+/// A new folder next to the archive, with its name.
+pub fn new_folder(path: &Path) -> Result<PathBuf, String> {
+    let mut base = path.with_extension("");
+    if base.extension().is_some_and(|e| e.eq_ignore_ascii_case("tar")) {
+        base.set_extension("");
+    }
     let to = (1..1000)
         .map(|n| if n == 1 { base.clone() } else { PathBuf::from(format!("{} {n}", base.display())) })
         .find(|p| !p.exists())
         .ok_or("There are too many folders with this name")?;
     std::fs::create_dir(&to).map_err(|e| e.to_string())?;
+    Ok(to)
+}
+
+/// Unpack everything into a new folder next to the archive.
+pub fn zip_extract(path: &Path) -> Result<PathBuf, String> {
+    let mut archive = zip(path)?;
+    let to = new_folder(path)?;
     let mut left = MAX_UNPACKED;
     let result = (0..archive.len()).try_for_each(|i| {
         let entry = archive.by_index_raw(i).map_err(|e| e.to_string())?;
