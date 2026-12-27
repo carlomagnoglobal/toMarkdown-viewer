@@ -748,6 +748,7 @@ async function exportedBody(container) {
 }
 function bodyWithoutTools(container) {
   const copy = container.cloneNode(true), originals = [...container.querySelectorAll('figure.dg')];
+  for (const box of copy.querySelectorAll('input.task')) box.setAttribute('disabled', ''); // ticking a copy would not be kept
   copy.querySelectorAll('figure.dg').forEach((figure, i) => {
     const d = figures.get(originals[i]), out = document.createElement('figure');
     out.style.cssText = 'text-align:center;margin:16px 0';
