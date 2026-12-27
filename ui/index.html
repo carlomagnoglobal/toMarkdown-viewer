@@ -645,6 +645,21 @@
   .dg-stage canvas { display: block; width: 100%; }
   #edit-preview .dg-code { border: 1px solid var(--border); }
   .math-block { text-align: center; margin: 12px 0; }
+  .wiki-page caption { caption-side: top; padding: 4px 0; font-weight: 600; text-align: left; }
+  .wiki-page dd { margin-left: 24px; }
+  .wiki-page dt { font-weight: 600; }
+  .wiki-page table.wiki-template { margin: 12px 0; font-size: .93em; }
+  .wiki-page table.wiki-template th { text-align: left; font-weight: 500; vertical-align: top; }
+  .wiki-page caption small, .wiki-categories { color: var(--muted); font-weight: 400; }
+  .wiki-chip { padding: 1px 7px; border: 1px solid var(--border); border-radius: 10px; font-size: .9em; }
+  .wiki-figure { display: inline-block; max-width: 100%; margin: 8px 12px 8px 0; padding: 6px; border: 1px solid var(--border); border-radius: 6px; vertical-align: top; }
+  .wiki-figure img { display: block; max-width: min(100%, 320px); }
+  .wiki-figure figcaption { margin-top: 4px; font-size: .88em; color: var(--muted); }
+  .wiki-missing { display: inline-block; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 4px; color: var(--muted); }
+  .wiki-refs { font-size: .92em; }
+  .wiki-refs a[href^="#"], .wiki-ref a { text-decoration: none; }
+  .wiki-categories { margin-top: 24px; padding-top: 10px; border-top: 1px solid var(--border); font-size: .9em; }
+  .wiki-categories span { margin-left: 6px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 10px; }
   audio, video { max-width: 100%; }
   body.no-sidebar #sidebar { display: none; }
   #sidebar-toggle { width: 14px; flex-shrink: 0; padding: 0; border: none; border-right: 1px solid var(--border);
@@ -975,7 +990,7 @@
   .binary-actions button:hover { background: var(--hover); }
   .binary-actions button.active { border-color: var(--accent); color: var(--accent); }
   /* Code has no Markdown preview and no note actions. */
-  #editor-wrap.code:not(.diagram) #edit-preview, #editor-wrap.code .md-only { display: none; }
+  #editor-wrap.code:not(.diagram, .wiki) #edit-preview, #editor-wrap.code .md-only { display: none; }
   #editor-wrap.code #editor, #editor-wrap.code #editor-backdrop { tab-size: 4; }
   #ctx-menu { position: fixed; z-index: 80; display: none; min-width: 180px; background: var(--bg);
               border: 1px solid var(--border); border-radius: 8px; padding: 4px;
@@ -3639,9 +3654,10 @@ async function refreshEditPreview() {
     postRender(editPreview);
     return;
   }
-  if (docKind !== 'markdown') { editPreview.innerHTML = ''; return; }
+  if (!['markdown', 'wiki'].includes(docKind)) { editPreview.innerHTML = ''; return; }
   const file = currentFile;
-  const html = await invoke('render_markdown', { md: editor.value, vaultRoot: currentFolder, filePath: file });
+  const html = docKind === 'wiki' ? await invoke('render_wiki', { source: editor.value, vaultRoot: currentFolder, filePath: file })
+    : await invoke('render_markdown', { md: editor.value, vaultRoot: currentFolder, filePath: file });
   if (file !== currentFile) return;
   editPreview.innerHTML = html;
   postRender(editPreview);
@@ -5352,6 +5368,7 @@ async function applyMode(mode) {
   editorWrap.classList.toggle('show', mode === 'split');
   editorWrap.classList.toggle('code', docKind !== 'markdown');
   editorWrap.classList.toggle('diagram', docKind === 'diagram');
+  editorWrap.classList.toggle('wiki', docKind === 'wiki');
   const btn = document.getElementById('edit-toggle');
   btn.textContent = mode === 'read' ? 'Edit' : mode === 'live' || (mode === 'rich' && docKind === 'html') ? 'Source' : 'Reading';
   btn.disabled = !docEditable;

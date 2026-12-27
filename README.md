@@ -36,6 +36,8 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Subtitles** (.srt, .vtt, .ass, .ssa, .ttml, .dfxp, .itt, .smi, .scc, .sbv): every text with its times, speaker, colors and styles; the source can be edited
 - **Sheet music** in ABC notation (.abc, and `abc` blocks in notes) and MusicXML (.musicxml, .mxl). LilyPond files (.ly) open as source
 - **Web archives** (.mht, .mhtm, .mhtml) with their pictures, read and edited like web pages
+- **Wiki pages** in MediaWiki's wikitext (.wiki, .wikitext, .mediawiki, .mw): headings, lists, tables, links between pages, references and conditions, with a preview next to the source. Templates are shown by their name and values, as their look is in the wiki, not in the file
+- **Text files** (.txt) open as what they hold: plain text, Markdown, a wiki page or a table (CSV, TSV). **As: …** in the tool bar changes it
 - **Task lists**: write `- [ ] text` for a task and `- [x] text` for a done one, or use the ☑ Task button. Click a box to tick it or clear it; the file is saved
 - **Left bar tabs** for vaults, files, the contents of the open document, recent files, search, tags and tasks
 - **Vault search** like [Obsidian's](https://obsidian.md/help/plugins/search) (Ctrl+Shift+F): `OR`, `-`, "exact text", `/regex/`, `[property:value]`, and `file:`, `path:`, `tag:`, `line:`, `block:`, `section:` and `task:` operators, with sorting, search terms explained in plain words, and `query` blocks that show results inside a note

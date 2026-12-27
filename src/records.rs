@@ -49,6 +49,7 @@ fn separated(text: &str, ext: &str, page: &Page) -> Result<Table, String> {
         .delimiter(match ext {
             "tsv" => b'\t',
             "psv" => b'|',
+            "txt" | "text" => crate::text_format::separator(text).unwrap_or_else(|| separator(text)),
             _ => separator(text),
         })
         .flexible(true)

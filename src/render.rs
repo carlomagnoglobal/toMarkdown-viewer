@@ -554,7 +554,7 @@ fn transclude_note(link: &wikilink::WikiLink, opts: &RenderOpts, depth: usize) -
 
 // ---- Markdown → HTML with highlighted code ----
 
-fn highlight_code(code: &str, lang: &str) -> String {
+pub fn highlight_code(code: &str, lang: &str) -> String {
     let syntax = syntax::syntax_for_token(lang).unwrap_or_else(syntax::plain_text);
     format!("<pre class=\"code\"><code>{}</code></pre>", syntax::highlight(code, syntax))
 }
@@ -793,6 +793,15 @@ pub fn split_blocks(src: &str) -> Vec<String> {
 }
 
 // ---- Entry point ----
+
+/// A page in wikitext, with the pictures that are in its folder or the vault.
+pub fn render_wiki(source: &str, title: &str, opts: &RenderOpts) -> String {
+    crate::wikitext::to_html(source, title, &|name| {
+        let path = [name.to_string(), name.replace(' ', "_"), name.replace('_', " ")].iter().find_map(|n| resolve_media(n, opts))?;
+        let ext = path.extension()?.to_string_lossy().to_lowercase();
+        IMAGE_EXTS.contains(&ext.as_str()).then(|| resolve_src(&path.to_string_lossy(), opts)).filter(|src| src.starts_with("data:"))
+    })
+}
 
 /// Full pipeline: Obsidian inline syntax → callouts → wikilinks/embeds →
 /// Markdown → HTML with highlighted code → local media inlined.
