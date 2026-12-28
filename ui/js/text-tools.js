@@ -147,8 +147,9 @@ function xmlError(source) {
   return { line: at ? +at[1] : 1, message: (at ? at[2] : text).split('Below is a rendering')[0].trim() };
 }
 // Indent XML by its own tokens, so entities, quotes and the DTD stay as
-// written. Elements that mix text and tags are left as they are.
-function formatXml(source, unit = '  ') {
+// written. Elements that mix text and tags are left as they are, and those that
+// `inline` finds by their parts.
+function formatXml(source, unit = '  ', inline = () => false) {
   const tokens = source.match(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE(?:"[^"]*"|'[^']*'|\[(?:<!--[\s\S]*?-->|"[^"]*"|'[^']*'|[^\]])*\]|[^>"'[])*>|<(?:"[^"]*"|'[^']*'|[^>"'])*>|[^<]+/g) || [];
   let i = 0;
   const children = () => {
@@ -163,7 +164,7 @@ function formatXml(source, unit = '  ') {
   };
   const print = (nodes, depth) => nodes.filter(n => !n.text || n.raw.trim()).map(n => {
     const pad = unit.repeat(depth);
-    const keep = !n.inside || n.inside.some(c => c.text && c.raw.trim()) || /\sxml:space\s*=\s*["']preserve/.test(n.open);
+    const keep = !n.inside || n.inside.some(c => c.text && c.raw.trim()) || inline(n.inside) || /\sxml:space\s*=\s*["']preserve/.test(n.open);
     if (keep) return pad + n.raw.trim();
     const inner = print(n.inside, depth + 1);
     return pad + n.open + (inner ? '\n' + inner + '\n' + pad : '') + n.close;

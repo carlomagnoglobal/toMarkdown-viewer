@@ -1,4 +1,4 @@
-//! Moves files and folders to another folder of the vault.
+//! Moves files and folders to another folder of the vault, and renames them.
 //!
 //! Everything is planned and checked before anything changes: the items and
 //! the folder must be inside the vault, nothing is replaced, and the links
@@ -74,20 +74,20 @@ fn check_folder(root: &Path, folder: &str, create: bool) -> Result<PathBuf, Stri
 }
 
 /// An item's real path: links in its folder's path are followed, but if it is
-/// a link itself, the link is meant.
-fn check_item(root: &Path, item: &str) -> Result<PathBuf, String> {
+/// a link itself, the link is meant. `stays`: it keeps its folder.
+fn check_item(root: &Path, item: &str, stays: bool) -> Result<PathBuf, String> {
     let path = Path::new(item);
-    let shown = path.file_name().ok_or("The whole vault cannot be moved")?.to_string_lossy().into_owned();
+    let shown = path.file_name().ok_or("The whole vault cannot be moved or renamed")?.to_string_lossy().into_owned();
     if path.components().any(|c| c == Component::ParentDir) { return Err(format!("“{item}” is not a path in the vault")); }
     let meta = std::fs::symlink_metadata(path).map_err(|_| format!("“{shown}” does not exist any more"))?;
     let parent = path.parent().and_then(|p| p.canonicalize().ok()).ok_or_else(|| format!("“{shown}” cannot be opened"))?;
     let real = parent.join(path.file_name().unwrap());
-    if real == root || root.starts_with(&real) { return Err("The whole vault cannot be moved".into()); }
+    if real == root || root.starts_with(&real) { return Err("The whole vault cannot be moved or renamed".into()); }
     let Ok(rel) = real.strip_prefix(root) else { return Err(format!("“{shown}” is outside the vault")) };
     if rel.components().any(|c| hidden(&c.as_os_str().to_string_lossy())) {
         return Err(format!("“{shown}” belongs to an app's own files and is protected"));
     }
-    if meta.is_symlink() && std::fs::read_link(&real).is_ok_and(|t| t.is_relative()) {
+    if !stays && meta.is_symlink() && std::fs::read_link(&real).is_ok_and(|t| t.is_relative()) {
         return Err(format!("“{shown}” is a link that would stop working in another folder"));
     }
     Ok(real)
@@ -332,7 +332,7 @@ fn slashes(path: &Path) -> String { path.to_string_lossy().replace('\\', "/") }
 fn plan(shown_root: &Path, items: &[String], folder: &str, create: bool) -> Result<Plan, String> {
     let root = shown_root.canonicalize().map_err(|_| "The vault cannot be opened")?;
     let target = check_folder(&root, folder, create)?;
-    let mut sources = items.iter().map(|i| check_item(&root, i).map(|p| (p, i))).collect::<Result<Vec<_>, _>>()?;
+    let mut sources = items.iter().map(|i| check_item(&root, i, false).map(|p| (p, i))).collect::<Result<Vec<_>, _>>()?;
     // What is inside a moved folder moves with it.
     sources.sort();
     sources.dedup_by(|b, a| b.0.starts_with(&a.0));
@@ -361,6 +361,35 @@ fn plan(shown_root: &Path, items: &[String], folder: &str, create: bool) -> Resu
     let mut plan = Plan { root, moves, edits: Vec::new(), folder: target, report };
     plan_links(&mut plan)?;
     Ok(plan)
+}
+
+/// `links`: also update the links in the vault's notes.
+fn plan_rename(shown_root: &Path, item: &str, name: &str, links: bool) -> Result<Plan, String> {
+    let root = shown_root.canonicalize().map_err(|_| "The folder cannot be opened")?;
+    let from = check_item(&root, item, true)?;
+    let name = name.trim();
+    if name.is_empty() { return Err("The name is empty".into()); }
+    let reserved: &[char] = if cfg!(windows) { &['/', '\\', '<', '>', ':', '"', '|', '?', '*'] } else { &['/', '\\'] };
+    if let Some(c) = name.chars().find(|c| c.is_control() || reserved.contains(c)) {
+        return Err(if c.is_control() { "A name cannot have line breaks or control characters".into() } else { format!("A name cannot have “{c}”") });
+    }
+    if hidden(name) || (cfg!(windows) && name.ends_with('.')) { return Err(format!("“{name}” cannot be used: the app hides files and folders with such names")); }
+    if name == name_of(&from) { return Err("This is its name already".into()); }
+    let to = from.with_file_name(name);
+    if std::fs::symlink_metadata(&to).is_ok() && !only_case_differs(&from, &to) { return Err(format!("“{name}” already exists in this folder. Nothing is replaced.")); }
+    let folder = from.parent().unwrap_or(&root).to_path_buf();
+    let report = Report { moved: vec![(item.to_string(), slashes(&Path::new(item).with_file_name(name)))], ..Default::default() };
+    let mut plan = Plan { root, moves: vec![(from, to)], edits: Vec::new(), folder, report };
+    if links { plan_links(&mut plan)?; }
+    Ok(plan)
+}
+
+/// Whether `to` is the same file as `from`, written with other capitals, on a
+/// disk that does not tell them apart.
+fn only_case_differs(from: &Path, to: &Path) -> bool {
+    let (a, b) = (name_of(from), name_of(to));
+    a != b && a.to_lowercase() == b.to_lowercase() && from.parent() == to.parent()
+        && from.parent().and_then(|p| std::fs::read_dir(p).ok()).is_some_and(|mut all| !all.any(|e| e.is_ok_and(|e| e.file_name() == b.as_str())))
 }
 
 fn name_of(path: &Path) -> String { path.file_name().unwrap_or_default().to_string_lossy().into_owned() }
@@ -426,6 +455,7 @@ fn rename_new(from: &Path, to: &Path) -> Result<(), String> {
         std::io::ErrorKind::PermissionDenied => format!("There is no permission to move “{}”", name_of(from)),
         _ => format!("“{}”: {e}", name_of(from)),
     };
+    if only_case_differs(from, to) { return std::fs::rename(from, to).map_err(explain); }
     // Checked by the system in the same step where it can, so that a file
     // that appears at this moment is safe too.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -473,7 +503,7 @@ fn carry_out(moves: &[(PathBuf, PathBuf)], edits: &[Edit]) -> Result<(), String>
     let mut left = Vec::new();
     for e in edits[..written].iter().rev() { left.extend(write_whole(&e.to, &e.old).err()); }
     for (from, to) in moves[..moved].iter().rev() { left.extend(rename_new(to, from).err()); }
-    if left.is_empty() { Err(format!("Nothing was moved. {error}")) } else { Err(format!("{error}. Not everything could be put back: {}", left.join("; "))) }
+    if left.is_empty() { Err(format!("Nothing was changed. {error}")) } else { Err(format!("{error}. Not everything could be put back: {}", left.join("; "))) }
 }
 
 /// Copies of the notes that will change, outside the vault.
@@ -482,7 +512,7 @@ fn back_up(plan: &Plan, backups: &Path) -> Result<(), String> {
     for edit in &plan.edits {
         let copy = base.join(edit.from.strip_prefix(&plan.root).map_err(|e| e.to_string())?);
         let folder = copy.parent().unwrap_or(&base);
-        std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&copy, &edit.old)).map_err(|e| format!("Nothing was moved. The notes could not be backed up first: {e}"))?;
+        std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&copy, &edit.old)).map_err(|e| format!("Nothing was changed. The notes could not be backed up first: {e}"))?;
     }
     Ok(())
 }
@@ -527,11 +557,23 @@ pub fn move_items(root: &Path, items: &[String], folder: &str, create: bool, bac
     Ok(report)
 }
 
-/// Take the last move back. Notes that were edited since then keep their text.
+/// Give a file or folder another name in its folder.
+pub fn rename(root: &Path, item: &str, name: &str, links: bool, backups: &Path) -> Result<Report, String> {
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let plan = plan_rename(root, item, name, links)?;
+    back_up(&plan, backups)?;
+    carry_out(&plan.moves, &plan.edits)?;
+    let report = plan.report.clone();
+    CREATED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *last = Some(plan);
+    Ok(report)
+}
+
+/// Take the last move or renaming back. Notes that were edited since then keep their text.
 pub fn undo(root: &Path) -> Result<Report, String> {
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     let root = root.canonicalize().map_err(|_| "The vault cannot be opened")?;
-    let Some(plan) = last.as_ref().filter(|p| p.root == root) else { return Err("There is no move to undo".into()) };
+    let Some(plan) = last.as_ref().filter(|p| p.root == root) else { return Err("There is nothing to undo".into()) };
     let moves: Vec<(PathBuf, PathBuf)> = plan.moves.iter().rev().map(|(a, b)| (b.clone(), a.clone())).collect();
     let (mut edits, mut skipped) = (Vec::new(), Vec::new());
     for e in &plan.edits {
@@ -551,6 +593,9 @@ pub fn undo(root: &Path) -> Result<Report, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the last change can be undone, so these tests take turns.
+    static TURN: Mutex<()> = Mutex::new(());
 
     struct Vault { dir: tempfile::TempDir }
     impl Vault {
@@ -596,6 +641,47 @@ mod tests {
         assert!(r.moved.contains(&(v.path("x/deep"), v.path("to/deep"))));
         v.go(&["to/deep"], "").unwrap();
         assert_eq!(v.read("deep/c.md"), "c");
+    }
+
+    #[test]
+    fn renames_with_links_and_undo() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let v = Vault::new(&[
+            ("Old.md", "[[Old]] me"), ("n/a.md", "[[Old|x]] ![[Old#Part]] [t](../Old.md) `[[Old]]` [[docs/b]] ![p](../docs/p.png)"),
+            ("docs/b.md", "[up](../Old.md) [[c]]"), ("docs/c.md", ""), ("docs/p.png", "p"), ("plan.canvas", r#"{"file":"docs/b.md"}"#), ("other.md", "o"),
+        ]);
+        let before = v.all();
+        let go = |item: &str, name: &str| rename(&v.root(), &v.path(item), name, true, &v.dir.path().join("backups"));
+        let r = go("Old.md", "New name.md").unwrap();
+        assert_eq!(r.moved, [(v.path("Old.md"), v.path("New name.md"))]);
+        assert_eq!(v.read("n/a.md"), "[[New name|x]] ![[New name#Part]] [t](../New%20name.md) `[[Old]]` [[docs/b]] ![p](../docs/p.png)");
+        assert_eq!((v.read("New name.md"), v.read("docs/b.md")), ("[[New name]] me".into(), "[up](../New%20name.md) [[c]]".into()));
+        undo(&v.root()).unwrap();
+        assert_eq!(v.all(), before);
+
+        go("docs", "papers").unwrap();
+        assert!(v.read("n/a.md").contains("[[papers/b]] ![p](../papers/p.png)"), "{}", v.read("n/a.md"));
+        assert_eq!((v.read("plan.canvas"), v.read("papers/b.md")), (r#"{"file":"papers/b.md"}"#.into(), "[up](../Old.md) [[c]]".into()));
+        undo(&v.root()).unwrap();
+        assert_eq!(v.all(), before);
+
+        for (item, name, why) in [
+            ("Old.md", "other.md", "already exists"), ("Old.md", "docs", "already exists"), ("Old.md", " ", "empty"), ("Old.md", "a/b.md", "cannot have"), ("Old.md", "..", "cannot be used"),
+            ("Old.md", ".x", "cannot be used"), ("docs", "node_modules", "cannot be used"), ("Old.md", "Old.md", "already"), ("Old.md", "a\nb", "line breaks"), ("none.md", "x.md", "not exist"), ("", "x", "whole vault"),
+        ] {
+            let e = go(item, name).unwrap_err();
+            assert!(e.contains(why), "{item} → {name}: {e}");
+        }
+        assert_eq!(v.all(), before);
+        // Only the capitals.
+        go("Old.md", "OLD.md").unwrap();
+        assert_eq!(v.read("OLD.md"), "[[Old]] me");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("other.md", v.root().join("link.md")).unwrap();
+            go("link.md", "link2.md").unwrap();
+            assert_eq!((v.read("link2.md"), v.read("other.md")), ("o".into(), "o".into()));
+        }
     }
 
     #[test]
@@ -690,7 +776,7 @@ mod tests {
         // Something takes a name after the check.
         let p = plan(&v.root(), &items, "to", false).unwrap();
         v.write("to/b.md", "new");
-        assert!(carry_out(&p.moves, &p.edits).unwrap_err().starts_with("Nothing was moved"));
+        assert!(carry_out(&p.moves, &p.edits).unwrap_err().starts_with("Nothing was changed"));
         assert_eq!(v.read("to/b.md"), "new");
         std::fs::remove_file(v.root().join("to/b.md")).unwrap();
         assert_eq!(v.all(), before);
@@ -698,7 +784,7 @@ mod tests {
         let p = plan(&v.root(), &items, "to", false).unwrap();
         assert!(p.edits.iter().any(|e| e.to.ends_with("i.md")));
         v.write(".i.md.tomarkdown.tmp/x", "");
-        assert!(carry_out(&p.moves, &p.edits).unwrap_err().starts_with("Nothing was moved"));
+        assert!(carry_out(&p.moves, &p.edits).unwrap_err().starts_with("Nothing was changed"));
         std::fs::remove_dir_all(v.root().join(".i.md.tomarkdown.tmp")).unwrap();
         assert_eq!(v.all(), before);
         // A note changed after the check.
@@ -711,6 +797,7 @@ mod tests {
 
     #[test]
     fn backs_up_creates_folders_and_undoes() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let v = Vault::new(&[("a.md", "x"), ("i.md", "[a](a.md)"), ("j.md", "[a](a.md)")]);
         let before = v.all();
         let backups = v.dir.path().join("backups");

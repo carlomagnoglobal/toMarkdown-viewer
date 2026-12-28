@@ -80,7 +80,7 @@ pub fn syntax_css() -> String {
     )
 }
 
-fn percent_encode(s: &str) -> String {
+pub fn percent_encode(s: &str) -> String {
     s.replace('%', "%25").replace(' ', "%20").replace('"', "%22")
 }
 
@@ -823,6 +823,11 @@ pub fn render_latex(source: &str, path: &Path, opts: &RenderOpts) -> Option<Stri
     let files = crate::latex::Files { picture: &picture, text: &|name| latex_part(name, opts) };
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("bib")) { return Some(crate::latex::bibliography_to_html(source, &files)); }
     crate::latex::to_html(source, &files)
+}
+
+/// A DocLang document as a page, with its pictures and its written text.
+pub fn render_doclang(source: &str, path: &Path, opts: &RenderOpts) -> Result<crate::doclang::Page, String> {
+    crate::doclang::to_html(source, path, &|name| Some(resolve_src(&resolve_media(name, opts)?.to_string_lossy(), opts)).filter(|src| src.starts_with("data:image/") || src.starts_with("data:audio/")))
 }
 
 pub fn latex_references(source: &str, opts: &RenderOpts) -> Vec<(String, String)> {

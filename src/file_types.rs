@@ -92,6 +92,8 @@ const LANGUAGE_MAP: &[(&str, &str)] = &[
     ("yml", "yaml"),
     ("toml", "toml"),
     ("xml", "xml"),
+    ("dclg", "xml"),
+    ("dclx", "xml"),
     ("tex", "latex"),
     ("sty", "latex"),
     ("cls", "latex"),

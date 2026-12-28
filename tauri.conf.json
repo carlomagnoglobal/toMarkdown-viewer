@@ -46,6 +46,24 @@
         "description": "Markdown document",
         "role": "Editor",
         "mimeType": "text/markdown"
+      },
+      {
+        "ext": [
+          "dclg"
+        ],
+        "name": "DocLang",
+        "description": "DocLang document",
+        "role": "Editor",
+        "mimeType": "application/vnd.doclang.document+xml"
+      },
+      {
+        "ext": [
+          "dclx"
+        ],
+        "name": "DocLang package",
+        "description": "DocLang package",
+        "role": "Editor",
+        "mimeType": "application/x-doclang-package"
       }
     ]
   }

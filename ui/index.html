@@ -700,6 +700,36 @@
   .tex-red { color: #d33; } .tex-blue { color: #47f; } .tex-green { color: #2a9d4a; } .tex-orange { color: #e07b1a; } .tex-purple, .tex-violet { color: #a050d0; }
   .tex-brown { color: #a5692e; } .tex-magenta { color: #d0389b; } .tex-teal { color: #159a9a; } .tex-gray { color: var(--muted); }
   .wiki-categories span { margin-left: 6px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 10px; }
+  .dl-page > :first-child { margin-top: 0; }
+  .dl-page p:empty { display: none; }
+  .dl-keep { white-space: pre-wrap; }
+  .dl-hand { font-family: 'Segoe Script', 'Bradley Hand', 'Comic Sans MS', cursive; }
+  .dl-hint, .dl-aside, .dl-note, .dl-caption, .dl-unknown, .dl-empty, .dl-time { color: var(--muted); }
+  .dl-hint { font-style: italic; }
+  .dl-aside, .dl-note, .dl-footnote, .dl-unknown { font-size: .9em; }
+  .dl-footnote { margin: 12px 0; padding-top: 6px; border-top: 1px solid var(--border); }
+  .dl-text, .dl-group { margin: 12px 0; }
+  .dl-redaction { background: #000; color: #fff; padding: 0 4px; outline: 1px solid var(--border); }
+  .dl-break { display: flex; align-items: center; gap: 12px; margin: 28px 0; color: var(--muted); font-size: .85em; }
+  .dl-break::before, .dl-break::after { content: ''; flex: 1; border-top: 1px dashed var(--border); }
+  .dl-surface, .dl-form { margin: 16px 0; padding: 12px 18px; border: 1px solid var(--border); border-radius: 6px; }
+  .dl-field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 8px 0; }
+  .dl-key { min-width: 9em; font-weight: 600; }
+  .dl-value { flex: 1; min-width: 8em; }
+  .dl-fill { min-height: 1.6em; padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--code-bg); }
+  .dl-page li > p:only-child, .dl-page :is(td, th, .dl-key, .dl-value, .dl-turn) > p { margin: 0; }
+  .dl-page .dl-marked { list-style: none; }
+  .dl-marked > .dl-mark { display: inline-block; min-width: 1.6em; margin-left: -1.9em; }
+  .dl-table { overflow-x: auto; margin: 16px 0; }
+  .dl-page caption, .dl-page figcaption { margin: 6px 0; font-size: .93em; }
+  .dl-page .dl-section { text-align: left; background: var(--code-bg); }
+  .dl-figure { margin: 18px 0; text-align: center; }
+  .dl-figure img { max-width: 100%; }
+  .dl-figure table { width: fit-content; margin: 8px auto; }
+  .dl-missing { display: inline-block; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 4px; color: var(--muted); overflow-wrap: anywhere; }
+  .dl-cue { display: flex; gap: 14px; margin: 8px 0; }
+  .dl-time { min-width: 7em; font-size: .85em; font-variant-numeric: tabular-nums; }
+  .dl-head { margin-bottom: 16px; font-size: .9em; }
   audio, video { max-width: 100%; }
   body.no-sidebar #sidebar { display: none; }
   #sidebar-toggle { width: 14px; flex-shrink: 0; padding: 0; border: none; border-right: 1px solid var(--border);
@@ -1367,7 +1397,7 @@
     </div>
     <div id="vaults-pane" class="pane"><div id="vaults-list"></div><button id="vaults-open">Open another folder…</button></div>
     <div id="files-pane" class="pane active">
-      <div id="picked-bar" hidden><span id="picked-count" role="status"></span><button id="picked-move">Move…</button><button id="picked-clear">Clear</button></div>
+      <div id="picked-bar" hidden><span id="picked-count" role="status"></span><button id="picked-rename">Rename…</button><button id="picked-move">Move…</button><button id="picked-clear">Clear</button></div>
       <div id="pins-box"></div>
       <div id="tree-box"></div>
     </div>
@@ -1434,7 +1464,7 @@
     <div id="editor-wrap">
       <div id="edit-bar">
         <button class="md-only" id="edit-props" title="Edit YAML frontmatter">Properties</button>
-        <button class="md-only" id="rename-btn" title="Rename note, rewriting inbound links">Rename</button>
+        <button class="md-only" id="rename-btn" title="Rename this file and update the links to it (F2)">Rename</button>
         <span id="caret-pos"></span>
         <span id="save-state"></span>
       </div>
@@ -1763,6 +1793,7 @@
 <script src="js/text-tools.js"></script>
 <script src="js/documents.js"></script>
 <script src="js/latex.js"></script>
+<script src="js/doclang.js"></script>
 <script src="js/book.js"></script>
 <script src="js/diagrams.js"></script>
 <script src="js/models.js"></script>
@@ -1903,7 +1934,7 @@ const SHORTCUTS = [
     ['Cmd/Ctrl+=', 'Larger text'], ['Cmd/Ctrl+-', 'Smaller text'], ['Cmd/Ctrl+0', 'Reset text size']]],
   ['Files', [['Cmd/Ctrl+Shift+O', 'Open folder'], ['Cmd/Ctrl+Alt+O', 'Open file'], ['Cmd/Ctrl+N', 'New note'],
     ['Cmd/Ctrl+Alt+M', 'New text document'], ['Cmd/Ctrl+Alt+N', 'New rich text document'], ['Cmd/Ctrl+Shift+N', 'New web page'], ['Cmd/Ctrl+D', 'Daily note'],
-    ['Cmd/Ctrl+S', 'Save'], ['Cmd/Ctrl+Shift+S', 'Duplicate file'], ['Cmd/Ctrl+Shift+M', 'Move to another folder'], ['Alt+Click / Shift+Click', 'Select several files'], ['Cmd/Ctrl+Shift+H', 'Export HTML'],
+    ['Cmd/Ctrl+S', 'Save'], ['Cmd/Ctrl+Shift+S', 'Duplicate file'], ['F2', 'Rename the file or folder'], ['Cmd/Ctrl+Shift+M', 'Move to another folder'], ['Alt+Click / Shift+Click', 'Select several files'], ['Cmd/Ctrl+Shift+H', 'Export HTML'],
     ['Cmd/Ctrl+Shift+D', 'Export DOCX'], [MOD === 'Cmd' ? 'Cmd+Option+E' : 'Ctrl+Alt+F', 'Export RTF'], ['Cmd/Ctrl+P (menu)', 'Print']]],
   ['Tabs', [['Ctrl+Tab / Ctrl+PageDown', 'Next tab'], ['Ctrl+Shift+Tab / Ctrl+PageUp', 'Previous tab'],
     ['Cmd/Ctrl+1-9', 'Jump to tab N'], ['Cmd/Ctrl+Shift+A', 'Search open tabs'],
@@ -2126,7 +2157,7 @@ function buildToc(container = contentBox) {
     li.textContent = li.title = h.textContent;
     li.onclick = () => {
       const same = [...headings].slice(0, i).filter(o => headingKey(o.textContent) === headingKey(h.textContent)).length;
-      const line = viewMode === 'split' && docKind === 'markdown' && headingLine(h.textContent, same);
+      const line = viewMode === 'split' && (docKind === 'markdown' ? headingLine(h.textContent, same) : hasSourceLines() && +h.dataset.line);
       if (line) goToLine(line);
       else h.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
@@ -2589,10 +2620,6 @@ function stepTab(delta) {
   const i = activeTabIndex();
   openFile(tabs[i < 0 ? 0 : (i + delta + tabs.length) % tabs.length].path, false);
 }
-function renameInTabs(from, to) {
-  const tab = tabs.find(t => t.path === from);
-  if (tab && !tabs.some(t => t.path === to)) tab.path = to;
-}
 // Per-tab full width; the default is the centered reading column.
 function toggleWide(path = currentFile) {
   const tab = tabs.find(t => t.path === path);
@@ -2704,6 +2731,7 @@ tabStrip.addEventListener('contextmenu', (e) => {
     { label: 'Search open tabs', key: `${MOD}+Shift+A`, run: () => toggleTabsMenu(true) },
     { label: 'Copy path', key: `${MOD}+Alt+C`, run: () => copyTabPath(path) },
     { label: 'Duplicate file', key: `${MOD}+Shift+S`, run: () => duplicateFile(path) },
+    { label: 'Rename…', key: path === currentFile ? 'F2' : '', run: () => renameItem(path) },
     { label: 'Move to folder…', key: path === currentFile ? `${MOD}+Shift+M` : '', run: () => openMove([path]) },
     { label: 'Close', key: `${MOD}+W`, run: () => closeTabs([path]) },
     { label: 'Close others', key: `${MOD}+Alt+W`, run: () => closeOtherTabs(path) },
@@ -3663,7 +3691,8 @@ editor.addEventListener('scroll', () => { editorBackdrop.scrollTop = editor.scro
 
 // ---- Generic prompt overlay (input or textarea) ----
 const promptOverlay = document.getElementById('prompt-overlay');
-function ask(title, { multiline = false, value = '' } = {}) {
+// `select`: how much of the text is selected at first.
+function ask(title, { multiline = false, value = '', select = null } = {}) {
   return new Promise((resolve) => {
     document.getElementById('prompt-title').textContent = title;
     const input = document.getElementById('prompt-input');
@@ -3674,6 +3703,7 @@ function ask(title, { multiline = false, value = '' } = {}) {
     field.value = value;
     promptOverlay.classList.add('show');
     field.focus();
+    if (select !== null) field.setSelectionRange(0, select);
     const done = (val) => {
       promptOverlay.classList.remove('show');
       document.getElementById('prompt-ok').onclick = null;
@@ -3745,13 +3775,19 @@ async function refreshEditPreview() {
     postRender(editPreview);
     return;
   }
-  if (!['markdown', 'wiki', 'tex'].includes(docKind)) { editPreview.innerHTML = ''; return; }
+  if (!['markdown', 'wiki', 'tex', 'doclang'].includes(docKind)) { editPreview.innerHTML = ''; return; }
   const file = currentFile;
   const seq = ++previewSeq;
-  const html = docKind === 'tex' ? await invoke('render_latex', { source: editor.value, vaultRoot: currentFolder, filePath: file })
+  const html = docKind === 'doclang' ? await doclangPreview(file)
+    : docKind === 'tex' ? await invoke('render_latex', { source: editor.value, vaultRoot: currentFolder, filePath: file })
     : docKind === 'wiki' ? await invoke('render_wiki', { source: editor.value, vaultRoot: currentFolder, filePath: file })
     : await invoke('render_markdown', { md: editor.value, vaultRoot: currentFolder, filePath: file });
   if (file !== currentFile || seq !== previewSeq) return;
+  if (html instanceof Element) { // a mistake
+    editPreview.querySelector(':scope > .xml-error')?.remove();
+    editPreview.prepend(html);
+    return;
+  }
   editPreview.innerHTML = html;
   postRender(editPreview);
 }
@@ -3947,21 +3983,7 @@ document.getElementById('new-note').onclick = async () => {
     enterEditMode();
   } catch (e) { showError(String(e)); }
 };
-document.getElementById('rename-btn').onclick = async () => {
-  if (!currentFile || !currentFolder) return;
-  const base = currentFile.split('/').pop().replace(/\.md$/, '');
-  const newName = await ask('Rename note (inbound links will be rewritten)', { value: base });
-  if (!newName || newName === base) return;
-  if (!(await flushEdits())) return;
-  try {
-    const oldPath = currentFile;
-    const newPath = await invoke('rename_note', { root: currentFolder, path: oldPath, newName });
-    renameInTabs(oldPath, newPath);
-    await refreshTree();
-    await openFile(newPath);
-    flashLive('renamed, links rewritten');
-  } catch (e) { showError(String(e)); }
-};
+document.getElementById('rename-btn').onclick = () => renameItem(currentFile);
 document.getElementById('edit-props').onclick = async () => {
   if (!currentFile) return;
   if (!(await flushEdits())) return;
@@ -4173,8 +4195,8 @@ const COMMANDS = [
   { label: 'Search Vault', run: openSearch },
   { label: 'Search by Meaning', run: () => { setSearchOption('semantic', true, false); openSearch(); } },
   { label: 'Move Files or Folders…', run: () => openMove() },
-  { label: 'Undo Last Move', run: undoMove },
-  { label: 'Rename Note (rewrites links)', run: () => document.getElementById('rename-btn').click() },
+  { label: 'Undo Last Move or Rename', run: () => undoMove(undefined, 'last change') },
+  { label: 'Rename File or Folder…', run: () => setTimeout(renameItem) },
   { label: 'Edit Properties (frontmatter)', run: () => document.getElementById('edit-props').click() },
   { label: 'Export HTML', run: () => document.getElementById('export-html').click() },
   { label: 'Export DOCX (Word)…', run: () => exportAs('docx') },
@@ -4233,6 +4255,7 @@ const COMMANDS = [
   { label: 'File Types…', run: openFileTypes },
   { label: 'Duplicate File', run: () => duplicateFile() },
   { label: 'New Rich Text Document', run: () => newDocument('rtf') },
+  { label: 'New DocLang Document', run: () => newDocument('dclg') },
   { label: 'New Web Page', run: () => newDocument('html') },
   { label: 'Wider Left Bar', run: () => changeSidebarWidth(40) },
   { label: 'Narrower Left Bar', run: () => changeSidebarWidth(-40) },
@@ -4751,6 +4774,7 @@ document.getElementById('tree-box').addEventListener('contextmenu', (e) => {
     { label: 'New text document', run: () => newDocument('txt', dirOf) },
     { label: 'New XML document', run: () => newDocument('xml', dirOf) },
     { label: 'New LaTeX document', run: () => newDocument('tex', dirOf) },
+    { label: 'New DocLang document', run: () => newDocument('dclg', dirOf) },
     ...pickMenu(path),
   ];
   if (!isDir) {
@@ -4762,17 +4786,6 @@ document.getElementById('tree-box').addEventListener('contextmenu', (e) => {
   }
   if (!isDir && path.endsWith('.md')) {
     items.push({ label: getPins().includes(path) ? 'Unpin' : 'Pin', run: () => togglePin(path) });
-    items.push({ label: 'Rename (rewrites links)', run: async () => {
-      const base = path.split('/').pop().replace(/\.md$/, '');
-      const newName = await ask('Rename note', { value: base });
-      if (!newName || newName === base) return;
-      try {
-        if (path === currentFile && !(await flushEdits())) return;
-        const np = await invoke('rename_note', { root: currentFolder, path, newName });
-        renameInTabs(path, np);
-        await refreshTree(); openFile(np);
-      } catch (err) { showError(String(err)); }
-    } });
   }
   // Add copy formats submenu for all file types
   if (!isDir) {
@@ -5464,7 +5477,7 @@ async function applyMode(mode) {
   editorWrap.classList.toggle('show', mode === 'split');
   editorWrap.classList.toggle('code', docKind !== 'markdown');
   editorWrap.classList.toggle('diagram', docKind === 'diagram');
-  editorWrap.classList.toggle('wiki', ['wiki', 'tex'].includes(docKind));
+  editorWrap.classList.toggle('wiki', ['wiki', 'tex', 'doclang'].includes(docKind));
   const btn = document.getElementById('edit-toggle');
   btn.textContent = mode === 'read' ? 'Edit' : mode === 'live' || (mode === 'rich' && docKind === 'html') ? 'Source' : 'Reading';
   btn.disabled = !docEditable;
@@ -5527,6 +5540,7 @@ const MENU_ACTIONS = {
   'new-html': () => newDocument('html'),
   'save': () => saveCurrent(),
   'duplicate': () => duplicateFile(),
+  'rename': () => renameItem(),
   'move': () => openMove(),
   'sidebar-wider': () => changeSidebarWidth(40),
   'sidebar-narrower': () => changeSidebarWidth(-40),

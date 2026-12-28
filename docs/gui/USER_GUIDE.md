@@ -44,6 +44,8 @@ The app remembers recents, pinned notes, open tabs (per vault), window size, and
 
 The tree filters out hidden and build directories and refreshes automatically when files change on disk. Right-click a tree item for **New note here / New folder / Pin / Rename / Copy path / Reveal in Finder / Delete**.
 
+**Rename…** (F2) gives a file or a folder another name. It is in the menu of the left bar, of the tabs and in the **File** menu, where it means the file or folder selected in the left bar, or else the open document. If you leave out the ending, such as `.md`, it is kept. In a vault, the links to it are updated, for a folder those to everything in it. A name that is taken is refused, and **Undo** takes the change back.
+
 ## Reading view
 
 Markdown renders with headings, tables, task lists, footnotes, syntax-highlighted code, Obsidian callouts, `==highlights==`, KaTeX math, Mermaid diagrams, sheet music (`abc` blocks), local images/PDF/audio/video, and `![[Note]]` transclusions.
@@ -99,7 +101,7 @@ Everything autosaves (debounced, atomic writes). Editing extras:
 - **`#` tag autocomplete** at the caret
 - **Formatting**: Cmd+B bold, Cmd+I italic, Cmd+Shift+X strikethrough, Cmd+Shift+K link; lists auto-continue; Tab indents lists and jumps table cells
 - **Paste** an image → filed into the vault's attachment folder as an `![[embed]]`; paste a URL over selected text → Markdown link
-- **Find and replace** (see below), table skeleton insertion, YAML **Properties** editor, **Rename** with inbound-link rewriting
+- **Find and replace** (see below), table skeleton insertion, YAML **Properties** editor, **Rename** (F2) with inbound-link rewriting
 - **Zen mode** (Cmd+Shift+Z) hides the sidebar, tabs, and status bar; **typewriter mode** keeps the caret centered
 
 ## Reading mode
@@ -210,6 +212,19 @@ Good to know:
 - Drawings in TikZ and similar, and PDF or EPS pictures, are only in the PDF; the page shows a note in their place. Commands the page does not know are listed at its end.
 - To see the PDF of a part of a larger document, put `% !TEX root = main.tex` in its first line. `% !TEX program = lualatex` (or `xelatex`) chooses the program; without it, the app chooses one by the packages of the document.
 - For the PDF of most documents on Ubuntu: `sudo apt install texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-science texlive-bibtex-extra biber cm-super`. Documents cannot start other programs, so the package `minted` does not work in the PDF.
+
+## DocLang documents
+
+[DocLang](https://www.doclang.ai) is a format for documents as XML. Files that end in .dclg, packages (.dclx, a ZIP file with the document and its pictures) and .xml files with DocLang in them open as a finished page: headings, lists, tables with joined cells, pictures, charts with their data, formulas, code, forms, footnotes, page breaks, and transcripts with their times.
+
+- **Source** (Ctrl+E) shows the XML with the page next to it, updated as you type. While a tag is half written, the last page stays, with a note about what is missing. Double-click a paragraph on the page to go to its line.
+- The **tool bar** has the style of the text at the cursor (normal or a heading), bold (Ctrl+B), italic (Ctrl+I), underline (Ctrl+U), lists, a table, and **Insert** with pictures, charts, forms and more. **Format** indents the document, and **Tree** shows it as XML.
+- **Completion**: `<` offers the elements that fit there, `</` closes the open one, and between quotes there are the values that can be used. Enter or Tab accepts, Esc closes.
+- **Check** looks for mistakes by the main rules of DocLang 0.12, such as rows with different numbers of cells; choose one to go to its line.
+- **New DocLang document** is in the menu of the left bar. End the name in `.dclx` for a package.
+- Saving a package changes only the document in it; pictures and other parts stay as they are. To add pictures to a package, use a ZIP program.
+
+Good to know: positions on the page (`<location>`) are kept but not used for the layout. Pictures on the internet are shown as links. Elements that are not part of DocLang are shown by their text and listed at the end.
 
 ## Wiki pages (wikitext)
 

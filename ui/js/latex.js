@@ -84,13 +84,14 @@ function texAcHide() { texAc.seq++; if (texAc.now) { texAc.now = null; texBox.st
 const isTexSource = () => viewMode === 'split' && (docKind === 'tex' || textKind() === 'latex') && typeKey(currentFile) !== 'bib';
 async function texAcShow() {
   const seq = ++texAc.seq, caret = editor.selectionStart;
-  if (!isTexSource() || caret !== editor.selectionEnd) { texAcHide(); return; }
-  const found = await texChoices(editor.value.slice(0, caret), editor.value);
+  const doclang = isDoclangSource();
+  if (!(doclang || isTexSource()) || caret !== editor.selectionEnd) { texAcHide(); return; }
+  const found = await (doclang ? doclangChoices : texChoices)(editor.value.slice(0, caret), editor.value);
   if (seq !== texAc.seq || editor.selectionStart !== caret) return;
   const low = found?.part.toLowerCase();
-  const items = !found ? [] : [...new Map(found.list).entries()].filter(([n, d]) => (n + ' ' + d).toLowerCase().includes(low))
+  const items = !found ? [] : [...new Map(found.list).entries()].filter(([n, d]) => found.starts ? n.startsWith(low) : (n + ' ' + d).toLowerCase().includes(low))
     .sort((a, b) => b[0].toLowerCase().startsWith(low) - a[0].toLowerCase().startsWith(low)).slice(0, 12);
-  if (!items.length || (items.length === 1 && items[0][0] === found.part && found.close !== '}')) { texAcHide(); return; }
+  if (!items.length || (items.length === 1 && items[0][0] === found.part && found.close !== '}' && !found.insert)) { texAcHide(); return; }
   Object.assign(texAc, { items, sel: 0, now: found });
   texBox.replaceChildren(...items.map(([name, detail], i) => {
     const row = document.createElement('div');
@@ -109,6 +110,14 @@ async function texAcShow() {
 function texAcApply() {
   const { now, items, sel } = texAc, [name] = items[sel], caret = editor.selectionStart, { value } = editor;
   texAcHide();
+  if (now.insert) {
+    const { text, at } = now.insert(name);
+    // The end of a tag that is there already is not written twice.
+    const same = value.slice(caret).startsWith('>') && text.endsWith('>');
+    replaceText(editor, now.from, caret + (same ? 1 : 0), text, now.from + at);
+    texAcHide();
+    return;
+  }
   const closed = value[caret] === '}';
   let text = name + (now.close && !closed ? now.close : ''), place = now.from + name.length + (now.close ? 1 : 0);
   let end = caret;
@@ -136,13 +145,15 @@ function texAcKeydown(e) {
   e.stopImmediatePropagation();
   return true;
 }
-document.getElementById('editor').addEventListener('input', () => { if (isTexSource()) texAcShow(); });
+document.getElementById('editor').addEventListener('input', () => { if (isTexSource() || isDoclangSource()) texAcShow(); });
 document.getElementById('editor').addEventListener('blur', texAcHide);
 document.getElementById('editor').addEventListener('mousedown', texAcHide);
 
+// Pages whose parts know their line in the source.
+const hasSourceLines = () => ['tex', 'doclang'].includes(docKind);
 // From a place on the page to its line in the source.
 document.getElementById('edit-preview').addEventListener('dblclick', (e) => {
-  const line = docKind === 'tex' && e.target.closest('[data-line]')?.dataset.line;
+  const line = hasSourceLines() && e.target.closest('[data-line]')?.dataset.line;
   if (line) goToLine(+line);
 });
 

@@ -49,6 +49,7 @@ mod slides;
 mod state;
 mod subtitles;
 mod diagrams;
+mod doclang;
 mod syntax;
 mod vault;
 mod move_items;
@@ -127,7 +128,7 @@ struct Rendered {
     words: usize,
     chars: usize,
     read_minutes: usize,
-    /// "markdown", "wiki", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
+    /// "markdown", "wiki", "tex", "doclang", "canvas", "code", "image", "hex", "rtf", "html", "ebook",
     /// "comic", "playlist", "subtitle", "pdf", "postscript", "dvi", "djvu", "djvutext", "latexpdf", "word", "slides", "table",
     /// "csv", "zip", "font", "science", "mail", "calendar", "contacts" or "media".
     kind: &'static str,
@@ -195,6 +196,18 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
             if let Some(html) = render::render_latex(&source, &p, &opts) {
                 return Ok(rendered(html, &source, "tex", can_edit && utf8));
             }
+        }
+        Some("doclang") => {
+            let (source, utf8) = read_text_lossless(&p)?;
+            let can_edit = can_edit && utf8 && source.len() as u64 <= to_markdown_mcp::pipeline::LARGE_FILE_BYTES;
+            return Ok(match render::render_doclang(&source, &p, &opts) {
+                Ok(page) => rendered(page.html, &page.text, "doclang", can_edit),
+                // With a mistake in the XML there is no page, only the source.
+                Err(e) => {
+                    let html = format!("<div class=\"xml-error\">This document has a mistake, so it is shown as text. {}</div>{}", syntax::escape_html(&e), render::highlight_code(&source, "xml"));
+                    rendered(html, &source, "doclang", can_edit)
+                }
+            });
         }
         Some("diagram") => {
             let kind = diagrams::guess_kind(&p);
@@ -269,6 +282,7 @@ async fn open_file(path: String, vault_root: Option<String>, open_as: Option<Str
         }
         FileType::Code { language } => {
             let (content, utf8) = read_text_lossless(&p)?;
+            let language = if doclang::is_package(&p) { "xml".to_string() } else { language };
             let html = CodeViewer::new(p.clone(), language, content.clone(), false)
                 .and_then(|v| v.render())
                 .map_err(|e| e.to_string())?;
@@ -351,6 +365,8 @@ fn behavior_of(p: &Path) -> Option<&'static str> {
         "rtf" => "rtf",
         "txt" | "text" => return text_format::of_file(p),
         "tex" | "ltx" | "latex" | "bib" if file_types::looks_like_text(&head()) => "tex",
+        "dclg" | "dclx" if doclang::is_package(p) || file_types::looks_like_text(&head()) => "doclang",
+        "xml" if doclang::is_doclang(&file_types::decode_text(head()).0) => "doclang",
         // ".mw" is also a worksheet of Maple, in XML.
         ext if wikitext::EXTENSIONS.contains(&ext) => {
             let head = head();
@@ -581,15 +597,22 @@ fn quit(app: tauri::AppHandle) {
 #[tauri::command]
 fn new_file(path: String, content: String) -> Result<(), String> {
     use std::io::Write;
-    std::fs::File::create_new(&path)
-        .and_then(|mut f| f.write_all(content.as_bytes()))
+    let p = Path::new(&path);
+    let bytes = if doclang::saves_as_package(p) && !p.exists() { doclang::package_with(p, &content)? } else { content.into_bytes() };
+    std::fs::File::create_new(p)
+        .and_then(|mut f| f.write_all(&bytes))
         .map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { "A file with this name already exists".to_string() } else { e.to_string() })
+}
+
+/// The bytes of a text file, or of the document in a DocLang package.
+fn read_text_bytes(p: &Path) -> Result<Vec<u8>, String> {
+    if doclang::is_package(p) { doclang::read_package(p) } else { std::fs::read(p).map_err(|e| e.to_string()) }
 }
 
 /// Read a text file. Text that is not UTF-8 is decoded for display; the
 /// flag is false then, since saving would change its encoding.
 fn read_text_lossless(p: &Path) -> Result<(String, bool), String> {
-    Ok(file_types::decode_text(std::fs::read(p).map_err(|e| e.to_string())?))
+    Ok(file_types::decode_text(read_text_bytes(p)?))
 }
 
 /// Highlighted HTML for the source editor; its text equals `source`.
@@ -1101,7 +1124,9 @@ fn read_source(path: String) -> Result<String, String> {
         return Err("File too large to edit here".to_string());
     }
     // Text fields only hold "\n"; save_file restores Windows line endings.
-    std::fs::read_to_string(&p).map(|s| s.replace("\r\n", "\n")).map_err(|e| e.to_string())
+    let bytes = read_text_bytes(&p)?;
+    if bytes.len() as u64 > to_markdown_mcp::pipeline::LARGE_FILE_BYTES { return Err("File too large to edit here".to_string()); }
+    String::from_utf8(bytes).map(|s| s.replace("\r\n", "\n")).map_err(|_| "This text is not in UTF-8, so it cannot be edited here".to_string())
 }
 
 /// Atomic save: write a temp file next to the target, then rename over it.
@@ -1122,16 +1147,21 @@ fn save_file(path: String, content: String, vault_root: Option<String>) -> Resul
         }
         permissions = Some(perms);
         let mut first_line = Vec::new();
-        let _ = std::io::BufReader::new(existing).read_until(b'\n', &mut first_line);
+        if doclang::is_package(&p) {
+            first_line = doclang::read_package(&p)?.split_inclusive(|b| *b == b'\n').next().unwrap_or_default().to_vec();
+        } else {
+            let _ = std::io::BufReader::new(existing).read_until(b'\n', &mut first_line);
+        }
         if first_line.ends_with(b"\r\n") {
             content = content.replace('\n', "\r\n");
         }
     }
+    let bytes = if doclang::saves_as_package(&p) { doclang::package_with(&p, &content)? } else { content.into_bytes() };
     let name = p.file_name().ok_or("Not a file path")?.to_string_lossy();
     let tmp = p.with_file_name(format!(".{name}.tomarkdown.tmp"));
     let write = || -> std::io::Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(content.as_bytes())?;
+        f.write_all(&bytes)?;
         if let Some(perms) = permissions {
             f.set_permissions(perms)?;
         }
@@ -1170,7 +1200,7 @@ fn save_document(
     expected: String,
     vault_root: Option<String>,
 ) -> Result<String, String> {
-    match std::fs::read(&path) {
+    match read_text_bytes(Path::new(&path)) {
         Ok(bytes) if String::from_utf8_lossy(&bytes).replace("\r\n", "\n") != expected => {
             return Err(CHANGED_ON_DISK.to_string());
         }
@@ -1184,7 +1214,9 @@ fn save_document(
 /// the app's data folder, not in the vault. Returns the backup's path.
 #[tauri::command]
 fn backup_text(app: tauri::AppHandle, path: String, content: String) -> Result<String, String> {
-    let file = backup_target(&app, &path)?;
+    let mut file = backup_target(&app, &path)?;
+    // The text of a package's document is not a package.
+    if doclang::saves_as_package(Path::new(&path)) { file.as_mut_os_string().push(".dclg"); }
     std::fs::write(&file, content).map_err(|e| e.to_string())?;
     Ok(file.display().to_string())
 }
@@ -1239,6 +1271,21 @@ async fn render_latex(source: String, vault_root: Option<String>, file_path: Str
     })
     .await
 }
+
+/// A DocLang document for the preview next to its source.
+#[tauri::command]
+async fn render_doclang(source: String, vault_root: Option<String>, file_path: String) -> Result<String, String> {
+    blocking(move || {
+        let path = Path::new(&file_path);
+        let opts = RenderOpts { file_dir: path.parent(), vault_root: vault_root.as_deref().map(Path::new) };
+        render::render_doclang(&source, path, &opts).map(|page| page.html)
+    })
+    .await
+}
+
+/// Where a DocLang document does not follow the format's rules.
+#[tauri::command]
+async fn doclang_problems(source: String) -> Result<Vec<doclang::Problem>, String> { blocking(move || Ok(doclang::problems(&source))).await }
 
 /// What TeX reported when it last made the PDF of a document.
 #[tauri::command]
@@ -1309,17 +1356,6 @@ fn create_note(root: String, title: Option<String>, daily: bool, template: Optio
     obsidian_vault::invalidate(Path::new(&root));
     let rel = v["created"].as_str().ok_or("create returned no path")?;
     Ok(Path::new(&root).join(rel).to_string_lossy().into_owned())
-}
-
-/// Rename/move a note, rewriting every inbound wikilink (real run).
-#[tauri::command]
-fn rename_note(root: String, path: String, new_name: String) -> Result<String, String> {
-    let rel = vault_rel(&root, &path).ok_or("File is outside the vault")?;
-    let v = vault_tools::rename_note(Path::new(&root), &rel, &new_name, false)
-        .map_err(|e| e.to_string())?;
-    obsidian_vault::invalidate(Path::new(&root));
-    let new_rel = v["renamed_to"].as_str().unwrap_or(&new_name);
-    Ok(Path::new(&root).join(new_rel).to_string_lossy().into_owned())
 }
 
 /// Replace the YAML frontmatter block of a note with the given YAML text
@@ -1962,6 +1998,20 @@ async fn move_items(app: tauri::AppHandle, root: String, paths: Vec<String>, fol
     }).await
 }
 
+/// Give a file or folder another name. Without `links`, only that: for files
+/// that are not in a vault.
+#[tauri::command]
+async fn rename_item(app: tauri::AppHandle, root: String, path: String, name: String, links: bool) -> Result<move_items::Report, String> {
+    use tauri::Manager;
+    let backups = app.path().app_data_dir().map_err(|e| e.to_string())?.join("edit-backups");
+    blocking(move || {
+        let root = Path::new(&root);
+        let result = move_items::rename(root, &path, &name, links, &backups);
+        obsidian_vault::invalidate(root);
+        result
+    }).await
+}
+
 #[tauri::command]
 async fn undo_move(root: String) -> Result<move_items::Report, String> {
     blocking(move || {
@@ -2219,6 +2269,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "save", "Save", true, Some("CmdOrCtrl+S"))?,
         &MenuItem::with_id(app, "duplicate", "Duplicate File", true, Some("CmdOrCtrl+Shift+S"))?,
+        &MenuItem::with_id(app, "rename", "Rename…", true, Some("F2"))?,
         &MenuItem::with_id(app, "move", "Move to Folder…", true, Some("CmdOrCtrl+Shift+M"))?,
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "export-html", "Export HTML…", true, Some("CmdOrCtrl+Shift+H"))?,
@@ -2764,12 +2815,12 @@ fn main() {
             watch_tree, watch_file, export_html, read_text_file,
             note_info, vault_overview, vault_search, vault_tasks,
             resolve_wikilink, resolve_link, graph_data, tag_graph, property_graph, token_graph, quick_list, wikilink_complete,
-            read_source, save_file, render_markdown, render_wiki, render_latex, latex_problems, latex_references, toggle_task, flip_task,
-            create_note, rename_note, set_frontmatter, paste_image, store_attachment, store_url_attachment, tag_list,
+            read_source, save_file, render_markdown, render_wiki, render_latex, render_doclang, doclang_problems, latex_problems, latex_references, toggle_task, flip_task,
+            create_note, set_frontmatter, paste_image, store_attachment, store_url_attachment, tag_list,
             scan_external_links, localize_link,
             related_notes, semantic_search, set_api_key, ai_action, syntax_css,
             doc_stats, peek_note,
-            daily_note, list_templates, new_folder, delete_path, move_items, undo_move,
+            daily_note, list_templates, new_folder, delete_path, move_items, rename_item, undo_move,
             reveal_in_finder, unlinked_mentions, render_blocks,
             export_docx, export_rtf, take_pending_opens,
             convert_file_to_markdown, convert_url_to_markdown, save_import, is_convertible,
@@ -3038,11 +3089,37 @@ mod tests {
         assert_eq!(open("a.smi", b"<SAMI>", None).kind, "subtitle");
         assert_eq!(open("a.scc", b"Scenarist_SCC V1.0", None).kind, "subtitle");
         assert_eq!(open("a.xml", b"<tt xmlns=\"http://www.w3.org/ns/ttml\"/>", None).kind, "subtitle");
+        let doclang = b"<doclang xmlns=\"https://www.doclang.ai/ns/v0\"><text>one two</text></doclang>";
+        for name in ["d.dclg", "d.dclg.xml", "d.xml"] {
+            let r = open(name, doclang, None);
+            assert_eq!((r.kind, r.words, r.editable), ("doclang", 2, true), "{name}");
+        }
+        assert_eq!(open("d.dclg", doclang, Some("xml")).kind, "code");
+        assert!(open("d.dclg", b"<doclang>\n<text>", None).html.contains("Line 2"));
+        assert_eq!(open("d.dclg", b"\x00\x01", None).kind, "hex");
         assert_eq!(open("a.html", b"<p>", Some("code")).kind, "code");
         assert_eq!(open("a.html", b"<p>", Some("text")).kind, "code");
         assert_eq!(open("a.txt", b"# hi", Some("markdown")).kind, "markdown");
         assert_eq!(open("a.txt", b"hi", Some("auto")).kind, "code");
         assert_eq!(open("a.md", b"hi", Some("hex")).kind, "hex");
+    }
+
+    #[test]
+    fn doclang_packages_are_edited_as_their_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.dclx").display().to_string();
+        let (old, new) = ("<doclang>\n<text>one</text></doclang>".to_string(), "<doclang>\n<text>two words</text></doclang>".to_string());
+        new_file(path.clone(), old.clone()).unwrap();
+        assert_eq!(read_source(path.clone()).unwrap(), old);
+        assert_eq!(save_document(path.clone(), new.clone(), "other".into(), None).unwrap_err(), CHANGED_ON_DISK);
+        save_document(path.clone(), new.clone(), old, None).unwrap();
+        assert_eq!(read_source(path.clone()).unwrap(), new);
+        for (open_as, kind) in [(None, "doclang"), (Some("xml"), "code")] {
+            let r = tauri::async_runtime::block_on(open_file(path.clone(), None, open_as.map(String::from))).unwrap();
+            assert_eq!((r.kind, r.editable), (kind, true));
+            assert!(r.html.contains("two words"));
+        }
+        assert!(std::fs::read(&path).unwrap().starts_with(b"PK"));
     }
 
     #[test]

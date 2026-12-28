@@ -11,7 +11,7 @@ const htmlTabs = document.getElementById('html-tabs');
 
 // ---- File types: how each extension opens ----
 const BEHAVIORS = {
-  auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX source', tex: 'LaTeX page',
+  auto: 'Automatic', markdown: 'Markdown note', text: 'Plain text (Notepad)', code: 'Code', xml: 'XML', latex: 'LaTeX source', tex: 'LaTeX page', doclang: 'DocLang page',
   wiki: 'Wiki page (MediaWiki)', html: 'Web page', rtf: 'Rich text document', word: 'Word or OpenDocument text', slides: 'Presentation', pdf: 'PDF', postscript: 'PostScript', dvi: 'DVI (TeX output)', djvu: 'DjVu', csv: 'Table of text (CSV, JSON Lines)',
   table: 'Spreadsheet or database', zip: 'Archive, package or program', data: 'Binary data (tree)', notebook: 'Notebook', media: 'Video or audio', playlist: 'Playlist', subtitle: 'Subtitles',
   diagram: 'Diagram, map, 3D model or sheet music', ebook: 'E-book', comic: 'Comic book', image: 'Image', font: 'Font', science: 'Scientific data', mail: 'E-mail', calendar: 'Calendar', contacts: 'Contacts', hex: 'Binary (hex)', external: 'Default app of the system',
@@ -26,7 +26,7 @@ const KNOWN_TYPES = {
     + 'sh bash zsh fish ps1 bat cmd sql pkb pks pls json jsonc yaml yml toml ini cfg conf env properties css scss less vue svelte '
     + 'gradle groovy cmake makefile dockerfile jenkinsfile tf proto graphql vb vbs asm diff patch ly abap ahk apex au3 forth hx m4 rexx vala wren astro ejs hbs handlebars liquid mustache pug ion ron json5 jsonld').split(' '),
   xml: ['xml', 'xsd', 'xsl', 'xslt', 'rss', 'atom', 'wsdl', 'plist', 'xaml', 'csproj', 'pom'],
-  tex: ['tex', 'ltx', 'latex', 'bib'], latex: ['cls', 'sty', 'bst', 'dtx'],
+  tex: ['tex', 'ltx', 'latex', 'bib'], latex: ['cls', 'sty', 'bst', 'dtx'], doclang: ['dclg', 'dclx'],
   diagram: ['mmd', 'mermaid', 'puml', 'plantuml', 'pu', 'iuml', 'wsd', 'gv', 'd2', 'excalidraw', 'geojson', 'topojson', 'gpx', 'kml', 'kmz', 'gml', 'wkt', 'stl', 'obj', 'gltf', 'glb', 'dae', 'fbx', '3ds', '3mf', 'ply', 'gcode', 'step', 'stp', 'iges', 'igs', 'dxf', 'abc', 'musicxml', 'mxl'],
   html: ['html', 'htm', 'xhtml', 'mht', 'mhtm', 'mhtml'], rtf: ['rtf'], word: ['doc', 'docx', 'docm', 'dot', 'dotx', 'dotm', 'odt', 'ott'],
   slides: ['ppt', 'pptx', 'pptm', 'pps', 'ppsx', 'ppsm', 'pot', 'potx', 'potm', 'odp', 'otp', 'fodp', 'key'],
@@ -142,6 +142,7 @@ const NEW_FILES = {
   xml: ['New XML document name', '<?xml version="1.0" encoding="UTF-8"?>\n<root>\n</root>\n'],
   rtf: ['New rich text document name', '{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fswiss\\fcharset0 Arial;}}\n\\pard\\par\n}'],
   tex: ['New LaTeX document name', '\\documentclass{article}\n\\usepackage[utf8]{inputenc}\n\\usepackage{amsmath}\n\\usepackage{graphicx}\n\n\\title{Title}\n\\author{Author}\n\\date{\\today}\n\n\\begin{document}\n\\maketitle\n\n\\section{Introduction}\n\n\n\\end{document}\n'],
+  dclg: ['New DocLang document name (end it in .dclx for a package that can hold pictures)', '<doclang xmlns="https://www.doclang.ai/ns/v0" version="0.12">\n  <heading level="1">Title</heading>\n  <text></text>\n</doclang>\n'],
   html: ['New web page name', '<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>New page</title>\n</head>\n<body>\n<p><br></p>\n</body>\n</html>\n'],
 };
 async function newDocument(ext, dir) {
@@ -149,7 +150,7 @@ async function newDocument(ext, dir) {
   if (!dir) { showError('Open a vault folder first.'); return; }
   const name = await ask(NEW_FILES[ext][0]);
   if (!name) return;
-  const path = `${dir}/${name.toLowerCase().endsWith('.' + ext) ? name : name + '.' + ext}`;
+  const path = `${dir}/${name.toLowerCase().endsWith('.' + ext) || (ext === 'dclg' && /\.dclx$/i.test(name)) ? name : name + '.' + ext}`;
   try {
     await invoke('new_file', { path, content: NEW_FILES[ext][1] });
     await refreshTree();
@@ -1506,7 +1507,7 @@ const BARS = {
   text: () => [[
     barMenu('File', 'File menu', [
       { label: 'New', run: () => newDocument('txt') }, { label: 'Open…', key: `${MOD}+Alt+O`, run: () => MENU_ACTIONS['open-file']() },
-      { label: 'Save', key: `${MOD}+S`, run: saveCurrent }, { label: 'Save as…', run: saveAs },
+      { label: 'Save', key: `${MOD}+S`, run: saveCurrent }, { label: 'Save as…', run: saveAs }, { label: 'Rename…', key: 'F2', run: () => renameItem(currentFile) },
       { label: 'Print…', key: `${MOD}+P`, run: () => printDocument() }, { label: 'Close', key: `${MOD}+W`, run: () => closeTabs([currentFile]) }]),
     barMenu('Edit', 'Edit menu', () => [
       { label: 'Undo', key: `${MOD}+Z`, run: inEditor(() => editUndo('undo')) }, { label: 'Redo', key: `${MOD}+Shift+Z`, run: inEditor(() => editUndo('redo')) },
@@ -1528,6 +1529,7 @@ const BARS = {
   // XML Notepad: tree and source are tabs at the bottom.
   xml: () => [[
     typeKey(currentFile) === 'svg' && ['View picture', 'Show the drawing', () => openAs('image')],
+    /<(?:[\w.-]+:)?doclang[\s>]/.test(xmlSource().slice(0, 4000)) && ['View page', 'Show the finished page', () => openAs('doclang')],
     ['djvu', 'djv'].includes(typeKey(currentFile)) && ['View pages', 'Show the text as pages', () => openAs('djvu')],
     ['New', 'New XML document', () => newDocument('xml')], ...textStart(), '|',
     ['&lt;/&gt; Element', 'Insert an element, or put one around the selection', inEditor(xmlElement)], ['@ Attribute', 'Insert an attribute in the tag at the cursor', inEditor(xmlAttribute)],
@@ -1661,9 +1663,9 @@ function renderDocBar() {
   if (!currentFile) bar = null;
   else if (viewMode === 'rich') bar = docKind;
   else if (viewMode === 'live') bar = 'markdown';
-  else if (viewMode === 'split') bar = textKind() || (docKind === 'tex' ? 'latex' : ['markdown', 'wiki'].includes(docKind) ? docKind : 'code');
+  else if (viewMode === 'split') bar = textKind() || (docKind === 'tex' ? 'latex' : ['markdown', 'wiki', 'doclang'].includes(docKind) ? docKind : 'code');
   else if (docKind === 'html') bar = 'preview';
-  else if (docKind === 'wiki') bar = docEditable ? 'wiki' : 'readCode';
+  else if (docKind === 'wiki' || docKind === 'doclang') bar = docEditable ? docKind : 'readCode';
   else if (docKind === 'tex') bar = docEditable ? 'latex' : 'readCode';
   else if (VIEWER_KINDS.includes(docKind)) bar = 'viewer';
   else if (docKind === 'image' && typeKey(currentFile) === 'svg') bar = 'picture';
@@ -1744,7 +1746,7 @@ function replaceText(el, from, to, text, selectFrom = from + text.length, select
 // to work on, nothing is written: the cursor would be at the start.
 async function openAtSelection() {
   const selection = document.getSelection(), text = String(selection || '').trim();
-  const line = docKind === 'tex' && text && (selection.anchorNode?.parentElement?.closest('[data-line]')?.dataset.line);
+  const line = hasSourceLines() && text && (selection.anchorNode?.parentElement?.closest('[data-line]')?.dataset.line);
   await setViewMode('split');
   if (viewMode !== 'split') return false;
   const at = text ? editor.value.indexOf(text) : -1;
@@ -1828,7 +1830,7 @@ function codeMove(step) {
 const COMMENTS = {
   '#': 'sh bash zsh py rb pl yaml yml toml conf cfg ini service env r jl ps1 tf mk makefile dockerfile jenkinsfile properties gitignore',
   '--': 'sql pkb pks pls plsql lua hs elm', '%': 'tex sty cls bib bst ltx dtx erl ps', ';': 'asm clj lisp el', "'": 'vb vbs bas', 'REM ': 'bat cmd',
-  '<!-- ': 'html htm xhtml xml xsd xsl xslt svg vue wiki wikitext mediawiki mw', '/* ': 'css',
+  '<!-- ': 'html htm xhtml xml xsd xsl xslt dclg dclx svg vue wiki wikitext mediawiki mw', '/* ': 'css',
 };
 function codeComment() {
   const type = sourceType();
@@ -1920,7 +1922,7 @@ for (const event of ['input', 'keyup', 'click', 'focus', 'select']) document.get
 document.addEventListener('keydown', (e) => {
   if (viewMode !== 'split' || docKind === 'markdown' || e.altKey || e.shiftKey) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
-  const run = mod ? { g: codeGoTo, ...(docKind === 'wiki' ? { b: () => mdWrap("'''"), i: () => mdWrap("''") } : isTexSource() ? { b: () => mdWrap('\\textbf{', '}'), i: () => mdWrap('\\textit{', '}') } : {}) }[key] : { f5: textKind() === 'text' && insertDate }[key];
+  const run = mod ? { g: codeGoTo, ...(docKind === 'wiki' ? { b: () => mdWrap("'''"), i: () => mdWrap("''") } : docKind === 'doclang' ? Object.fromEntries([['b', 'bold'], ['i', 'italic'], ['u', 'underline']].map(([k, n]) => [k, () => mdWrap(`<${n}>`, `</${n}>`)])) : isTexSource() ? { b: () => mdWrap('\\textbf{', '}'), i: () => mdWrap('\\textit{', '}') } : {}) }[key] : { f5: textKind() === 'text' && insertDate }[key];
   if (run) { e.preventDefault(); run(); }
 });
 

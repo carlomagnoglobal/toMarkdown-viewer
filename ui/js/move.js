@@ -1,5 +1,5 @@
-// Selecting several files and folders in the Files tab, and moving them to
-// another folder of the vault. The checks are in src/move_items.rs.
+// Selecting several files and folders in the Files tab, moving them to another
+// folder of the vault, and renaming. The checks are in src/move_items.rs.
 
 const picked = new Set(); // paths selected in the tree
 let pickedFrom = null; // where a selection with Shift starts
@@ -11,6 +11,7 @@ function showPicked() {
   for (const n of treeNodes()) { const on = picked.has(n.title); n.classList.toggle('picked', on); if (on) n.setAttribute('aria-selected', 'true'); else n.removeAttribute('aria-selected'); }
   const bar = document.getElementById('picked-bar');
   bar.hidden = !picked.size;
+  document.getElementById('picked-rename').hidden = picked.size !== 1;
   document.getElementById('picked-count').textContent = `${picked.size} selected`;
 }
 function clearPicked() { picked.clear(); showPicked(); }
@@ -46,6 +47,7 @@ document.getElementById('files-pane').addEventListener('keydown', (e) => {
   else if (node && e.key === ' ' && (e.altKey || e.shiftKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); togglePicked(node.title); }
 });
 document.getElementById('picked-move').onclick = () => openMove([...picked]);
+document.getElementById('picked-rename').onclick = () => renameItem([...picked][0]);
 document.getElementById('picked-clear').onclick = clearPicked;
 
 // For the tree's menu: the selection if the row is in it, else the row.
@@ -53,6 +55,7 @@ const pickedWith = (path) => picked.has(path) ? [...picked] : [path];
 function pickMenu(path) {
   const paths = pickedWith(path);
   return [
+    ...(paths.length > 1 ? [] : [{ label: 'Rename…', key: 'F2', run: () => renameItem(path) }]),
     { label: paths.length > 1 ? `Move ${paths.length} items…` : 'Move to folder…', key: `${MOD}+Shift+M`, run: () => openMove(paths) },
     { label: picked.has(path) ? 'Unselect' : 'Select', key: 'Alt+Click', run: () => togglePicked(path) },
   ];
@@ -173,7 +176,7 @@ async function doMove() {
   clearPicked();
   if (error) showError(error);
   const what = result.moved.length === 1 ? `“${baseName(result.moved[0][0])}”` : count(result.moved.length, 'item');
-  toastWithButton(`Moved ${what} to ${choice.folder || 'the top of the vault'}.` + (result.links ? ` ${count(result.links, 'link')} updated.` : '') + skippedText(result, 'could not be updated'), 'Undo', undoMove);
+  toastWithButton(`Moved ${what} to ${choice.folder || 'the top of the vault'}.` + (result.links ? ` ${count(result.links, 'link')} updated.` : '') + skippedText(result, 'could not be updated'), 'Undo', () => undoMove());
 }
 async function moveOnDisk(command, args) {
   let followed;
@@ -186,12 +189,45 @@ async function moveOnDisk(command, args) {
     return result;
   } finally { opening--; await followed; }
 }
-async function undoMove() {
-  if (!currentFolder || !(await flushEdits())) return;
+async function undoMove(root = currentFolder, what = 'move') {
+  if (!root || !(await flushEdits())) return;
   try {
-    const r = await moveOnDisk('undo_move', { root: currentFolder });
-    toast('The move was undone.' + (r.skipped.length ? ` ${r.skipped.join(', ')} changed since then and kept the new links.` : ''), 'success', r.skipped.length ? 9000 : 3500);
+    const r = await moveOnDisk('undo_move', { root });
+    toast(`The ${what} was undone.` + (r.skipped.length ? ` ${r.skipped.join(', ')} changed since then and kept the new links.` : ''), 'success', r.skipped.length ? 9000 : 3500);
   } catch (e) { toast(friendlyError(e), 'error', 8000); }
+}
+
+// ---- Renaming ----
+// Without a path: the row of the Files tab that has the focus or is selected,
+// or the open document.
+async function renameItem(path) {
+  if (moving || promptOverlay.classList.contains('show')) return;
+  if (!path) {
+    const row = document.activeElement?.closest?.('#tree-box .node')?.title;
+    if (picked.size > 1) { toast('Select only one file or folder to rename it', 'info', 5000); return; }
+    path = [...picked][0] || (row && treePaths().has(row) ? row : currentFile);
+  }
+  if (!path) { toast('Open a document first, or choose a file or folder in the Files tab', 'info', 6000); return; }
+  const inVault = !!currentFolder && path.startsWith(currentFolder + '/');
+  const root = inVault ? currentFolder : path.slice(0, path.lastIndexOf('/')) || '/';
+  const old = baseName(path), dot = treePaths().get(path) ? -1 : old.lastIndexOf('.'), extension = dot > 0 ? old.slice(dot) : '';
+  let name = (await ask(`Rename “${old}”` + (inVault ? ' (links to it are updated)' : ''), { value: old, select: old.length - extension.length }))?.trim();
+  if (!name) return;
+  if (extension && !name.includes('.')) name += extension;
+  if (name === old) return;
+  try {
+    // Edits belong to the file before it gets its new name.
+    if (!(await flushEdits())) { toast('The open document has changes that are not saved. Save it first.', 'error', 6000); return; }
+    const r = await moveOnDisk('rename_item', { root, path, name, links: inVault });
+    clearPicked();
+    toastWithButton(`Renamed to “${name}”.` + (r.links ? ` ${count(r.links, 'link')} updated.` : '') + skippedText(r, 'could not be updated'), 'Undo', () => undoMove(root, 'new name'));
+  } catch (e) { toast(friendlyError(e), 'error', 8000); }
+}
+// What the Files tab lists: path → whether it is a folder.
+function treePaths() {
+  const all = new Map(), add = (nodes) => { for (const n of nodes) { all.set(n.path, n.is_dir); if (n.is_dir) add(n.children); } };
+  try { add(JSON.parse(shownTree)); } catch {}
+  return all;
 }
 function toastWithButton(text, label, run) {
   toast(text, 'success', 15000);
@@ -213,6 +249,7 @@ async function followMove(moved) {
   for (const set of [openDirs, highlightedNotes, backedUp]) for (const p of [...set]) if (now(p) !== p) { set.delete(p); set.add(now(p)); }
   stored(pinsKey(), pins => pins.map(now));
   stored('recents', list => list.map(r => ({ ...r, path: now(r.path) })));
+  stored('textFormats', all => Object.fromEntries(Object.entries(all).map(([p, v]) => [now(p), v])));
   stored('positions', all => Object.fromEntries(Object.entries(all).map(([p, v]) => [now(p), v])));
   window._tagCache = null;
   saveTabs();

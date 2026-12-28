@@ -39,11 +39,13 @@ A cross-platform Tauri application that provides a beautiful, feature-rich viewe
 - **Web archives** (.mht, .mhtm, .mhtml) with their pictures, read and edited like web pages
 - **Wiki pages** in MediaWiki's wikitext (.wiki, .wikitext, .mediawiki, .mw): headings, lists, tables, links between pages, references and conditions, with a preview next to the source. Templates are shown by their name and values, as their look is in the wiki, not in the file
 - **LaTeX** (.tex, .ltx, .bib): a finished page with formulas, tables, references and citations, without TeX installed; the source with a live preview, completion and a check for mistakes; and the real PDF with a list of problems (needs TeX)
+- **DocLang** ([doclang.ai](https://www.doclang.ai)) documents (.dclg, .dclx packages, and .xml files with DocLang in them): a finished page with headings, lists, tables with joined cells, pictures, charts, formulas, code, forms and transcripts; the source with a live preview, a tool bar, completion and a check for mistakes. Saving a package keeps everything else in it
 - **Text files** (.txt) open as what they hold: plain text, Markdown, a wiki page, LaTeX or a table (CSV, TSV). **As: …** in the tool bar changes it
 - **Task lists**: write `- [ ] text` for a task and `- [x] text` for a done one, or use the ☑ Task button. Click a box to tick it or clear it; the file is saved
 - **Left bar tabs** for vaults, files, the contents of the open document, recent files, search, tags and tasks
 - **Vault search** like [Obsidian's](https://obsidian.md/help/plugins/search) (Ctrl+Shift+F): `OR`, `-`, "exact text", `/regex/`, `[property:value]`, and `file:`, `path:`, `tag:`, `line:`, `block:`, `section:` and `task:` operators, with sorting, search terms explained in plain words, and `query` blocks that show results inside a note
 - **Move files and folders** to another folder of the vault (Ctrl+Shift+M): one or several, with their links updated, nothing ever replaced, and Undo
+- **Rename files and folders** (F2, in the File menu and in the menu of the left bar), with the links to them updated, and Undo
 - **File type settings** to choose how each extension opens
 - **Vault graphs**: links between notes, words used together, tags, properties with the values notes share, and AI tokens
 - **Dark/Light/Sepia themes** with full keyboard navigation
